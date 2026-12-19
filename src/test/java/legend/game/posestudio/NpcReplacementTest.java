@@ -8,6 +8,11 @@ import legend.game.combat.hd.UserBattleReplacement;
 import legend.game.combat.hd.UserFieldReplacement;
 import legend.game.devbridge.NativeAssetIdentity;
 import legend.game.npc.NpcRegistry;
+import legend.game.submap.NpcFieldDraw;
+import legend.game.npc.NpcAnalysisProfile;
+import legend.game.types.Model124;
+import legend.core.gte.ModelPart10;
+import org.joml.Vector3d;
 import legend.game.npc.NpcResolver;
 import legend.game.npc.NpcRule;
 import legend.game.npc.NpcTargetSnapshot;
@@ -284,6 +289,9 @@ class NpcReplacementTest {
     assertEquals(this.profile(), NpcRegistry.packages(this.state).getFirst().profile());
     assertThrows(IOException.class, () -> NpcRegistry.installAnalysis(this.state, pkg.id(), this.profile(), glb));
     final var rule = NpcRule.forTarget("rule", PLACED_ACTOR, bale(3), pkg.id(), pkg.sha256());
+    final var payload = NpcRegistry.loadForRendering(this.state, rule);
+    assertArrayEquals(glb, payload.sourceGlb());
+    assertEquals(this.profile(), payload.profile());
     NpcRegistry.publish(this.state, 0, old -> new NpcRegistry.Revision(0, false, List.of(rule)));
     final var target = bale(3);
     final var preview = NpcResolver.resolve(target, NpcRegistry.read(this.state).current().activeRules());
@@ -294,6 +302,7 @@ class NpcReplacementTest {
     assertEquals(target, NpcRegistry.lastReceipt(this.state).target());
 
     Files.write(source, new byte[] {4, 5, 6});
+    assertThrows(IOException.class, () -> NpcRegistry.loadForRendering(this.state, rule));
     assertThrows(IOException.class, () -> NpcRegistry.read(this.state));
     UserNpcReplacement.activate(this.state, false);
     assertFalse(UserNpcReplacement.hasActiveRules());
@@ -307,6 +316,165 @@ class NpcReplacementTest {
     Files.delete(dir.resolve("unlisted.json"));
     Files.writeString(dir.resolve("profile.json"), "{}");
     assertThrows(IOException.class, () -> NpcRegistry.read(this.state));
+  }
+
+  @Test void confirmationBindsEvidenceAxisAndReanalyzedDrivers() throws IOException {
+    final var gson = new Gson();
+    final var drivers = this.profile().drivers();
+    final var file = this.state.resolve("confirm.json");
+    final String axis = "left-negative-x";
+    Files.writeString(file, gson.toJson(new StudioNpcAnalysisCommand.Confirmation(MODEL, axis, drivers, List.of())));
+    assertThrows(IOException.class, () -> StudioNpcAnalysisCommand.readConfirmation(file.toString(), TIM, axis, gson));
+    assertThrows(IOException.class, () -> StudioNpcAnalysisCommand.readConfirmation(file.toString(), MODEL, "left-positive-x", gson));
+    Files.writeString(file, gson.toJson(Map.of("evidenceSha", MODEL, "drivers", drivers, "retainedParts", List.of())));
+    assertEquals(drivers, StudioNpcAnalysisCommand.readConfirmation(file.toString(), MODEL, axis, gson).drivers());
+    final var changed = new TreeMap<>(drivers);
+    changed.put("LeftHand", drivers.get("RightHand"));
+    changed.put("RightHand", drivers.get("LeftHand"));
+    final var proposal = new StudioNpcAnalyzer.Assignment(drivers, 0, new StudioNpcAnalyzer.Features(0, 0, 0, 0, 0));
+    final var result = new StudioNpcAnalyzer.Result(StudioNpcAnalyzer.Outcome.MANUAL_CONFIRMATION, proposal, null, List.of(), Map.of());
+    final var error = assertThrows(IOException.class, () -> StudioNpcAnalyzer.profile(new byte[0], new double[0][][],
+      null, 0, result, changed, List.of(), MODEL, null));
+    assertTrue(error.getMessage().contains("corrected assignment"));
+  }
+
+  @Test void wrongNativeModelIsRejectedAtPublishAndLoad() throws IOException {
+    final var pkg = NpcRegistry.installAnalysis(this.state, "analysis", this.profile(), new byte[]{1});
+    final var other = target(3, 3, 66, 203, 0, SCRIPT, TIM, VERIFIED_RETAIL, false);
+    final var rule = NpcRule.forTarget("rule", PLACED_ACTOR, other, pkg.id(), pkg.sha256());
+    assertThrows(IOException.class, () -> NpcRegistry.publish(this.state, 0, old -> new NpcRegistry.Revision(0, false, List.of(rule))));
+    assertThrows(IOException.class, () -> NpcRegistry.loadForRendering(this.state, rule));
+    assertEquals(NpcRegistry.EMPTY, NpcRegistry.read(this.state).current());
+  }
+
+  @Test void liveWinnerHonoursScopeNativeBypassAndExistingOwners() throws IOException {
+    final var pkg = NpcRegistry.installAnalysis(this.state, "analysis", this.profile(), new byte[]{1});
+    final var actor = bale(3);
+    final var rule = NpcRule.forTarget("specific", PLACED_ACTOR, actor, pkg.id(), pkg.sha256());
+    NpcRegistry.publish(this.state, 0, old -> new NpcRegistry.Revision(0, false, List.of(rule)));
+    final var model = new Model124("fixture");
+    model.nativeModelSha256 = MODEL;
+    UserNpcReplacement.activate(this.state, false);
+    assertNull(UserNpcReplacement.winner(actor));
+    assertFalse(UserNpcReplacement.watches(model));
+    UserNpcReplacement.activate(this.state, true);
+    assertEquals(rule, UserNpcReplacement.winner(actor));
+    assertNull(UserNpcReplacement.winner(bale(4)));
+    assertNull(UserNpcReplacement.winner(target(null, 3, 66, 203, 0, MODEL, TIM, VERIFIED_RETAIL, false)));
+    assertTrue(UserNpcReplacement.watches(model));
+    UserNpcReplacement.submitHd(model);
+    assertFalse(UserNpcReplacement.watches(model));
+    UserNpcReplacement.beginFrame();
+    assertTrue(UserNpcReplacement.watches(model));
+    UserNpcReplacement.submitNpc(model);
+    assertFalse(UserNpcReplacement.watches(model));
+    assertTrue(NpcTargetSnapshot.reservedModel(legend.game.submap.fieldparty.FieldPartyModel.LLOYD_CLOAKED.nativeSha()));
+  }
+
+  @Test void repinnedMalformedProfileCannotBindOverlappingDrivers() throws IOException {
+    final var pkg = NpcRegistry.installAnalysis(this.state, "analysis", this.profile(), new byte[]{1});
+    final var dir = this.state.resolve(NpcRegistry.DIRECTORY).resolve(pkg.id());
+    final var profile = dir.resolve("profile.json");
+    final var manifest = dir.resolve("manifest.json");
+    final var tree = com.google.gson.JsonParser.parseString(Files.readString(profile)).getAsJsonObject();
+    tree.getAsJsonObject("drivers").addProperty("LeftFoot", this.profile().drivers().get("RightFoot"));
+    Files.writeString(profile, tree.toString());
+    final var pins = com.google.gson.JsonParser.parseString(Files.readString(manifest)).getAsJsonObject();
+    pins.getAsJsonObject("files").addProperty("profile.json", NativeAssetIdentity.hash(Files.readAllBytes(profile)));
+    Files.writeString(manifest, pins.toString());
+    final var rule = NpcRule.forTarget("rule", PLACED_ACTOR, bale(3), pkg.id(), NativeAssetIdentity.hash(Files.readAllBytes(manifest)));
+    final var error = assertThrows(IOException.class, () -> NpcRegistry.loadForRendering(this.state, rule));
+    assertTrue(error.getMessage().contains("Malformed NPC NpcAnalysisProfile"));
+  }
+
+  @Test void maskHandoffPreservesRetainedPartsAndRestoresOnFailure() {
+    final var base = this.profile();
+    final var profile = new NpcAnalysisProfile(base.version(), MODEL, MODEL, 17, MODEL, MODEL, 0, base.disposition(),
+      base.drivers(), List.of(15, 16), base.jointDrivers());
+    final var draw = new NpcFieldDraw(profile);
+    final var model = new Model124("npc");
+    model.nativeModelSha256 = MODEL;
+    model.modelParts_00 = new ModelPart10[17];
+    model.partInvisible_f4 = 1L << 16;
+    final var live = new NpcTargetSnapshot(3, 3, 1, 203, 0, 66, 0, SCRIPT, MODEL, TIM, VERIFIED_RETAIL, false, false, false);
+    final Runnable nativeOnly = () -> assertEquals(1L << 16, model.partInvisible_f4);
+    assertTrue(draw.render(model, live, () -> true, () -> assertEquals(0x17fffL, model.partInvisible_f4)));
+    nativeOnly.run();
+    assertThrows(IllegalStateException.class, () -> draw.render(model, live, () -> true, () -> { throw new IllegalStateException(); }));
+    nativeOnly.run();
+    assertFalse(draw.render(model, live, () -> false, nativeOnly));
+    final var reserved = new NpcTargetSnapshot(3, 3, 1, 203, 0, 66, 0, SCRIPT, MODEL, TIM, VERIFIED_RETAIL, false, false, true);
+    assertFalse(draw.render(model, reserved, () -> fail("Reserved actor"), nativeOnly));
+    model.partInvisible_f4 |= 1;
+    assertFalse(draw.render(model, live, () -> fail("Partial hide"), () -> assertEquals(0x10001L, model.partInvisible_f4)));
+    model.partInvisible_f4 = 1L << 16;
+    assertFalse(draw.render(model, live, () -> { throw new IOException("injected submission failure"); }, nativeOnly));
+    assertFalse(draw.render(model, live, () -> fail("Failed instance retried"), nativeOnly));
+    assertTrue(new NpcFieldDraw(profile).render(model, live, () -> true, () -> assertEquals(0x17fffL, model.partInvisible_f4)));
+  }
+
+  @Test void lateDrawFailureRestoresNativeMaskWithoutQuarantiningSibling() {
+    final var base = this.profile();
+    final var profile = new NpcAnalysisProfile(base.version(), MODEL, MODEL, 17, MODEL, MODEL, 0, base.disposition(),
+      base.drivers(), List.of(15, 16), base.jointDrivers());
+    final var first = new NpcFieldDraw(profile);
+    final var sibling = new NpcFieldDraw(profile);
+    final var model = new Model124("npc");
+    model.nativeModelSha256 = MODEL;
+    model.modelParts_00 = new ModelPart10[17];
+    model.partInvisible_f4 = 1L << 16;
+    final var target = new NpcTargetSnapshot(3, 3, 1, 203, 0, 66, 0, SCRIPT, MODEL, TIM, VERIFIED_RETAIL, false, false, false);
+    final var otherTarget = new NpcTargetSnapshot(4, 4, 1, 203, 0, 66, 0, SCRIPT, MODEL, TIM, VERIFIED_RETAIL, false, false, false);
+    assertTrue(first.render(model, target, () -> true, () -> assertEquals(0x17fffL, model.partInvisible_f4)));
+    first.onDrawFailure(new IllegalStateException("injected draw failure after submission"));
+    assertTrue(first.failed());
+    assertFalse(first.render(model, target, () -> fail("Quarantined body queued"), () -> assertEquals(1L << 16, model.partInvisible_f4)));
+    assertTrue(sibling.render(model, otherTarget, () -> true, () -> assertEquals(0x17fffL, model.partInvisible_f4)));
+    assertFalse(sibling.failed());
+    assertEquals(1L << 16, model.partInvisible_f4);
+  }
+
+  @Test void branchAndBoundMatchesUnprunedSearchIncludingTiedHands() {
+    final int[][] positions = {{0,0}, {0,-20}, {0,-40}, {7,5}, {7,25}, {7,45}, {-7,5}, {-7,25}, {-7,45},
+      {16,-25}, {22,-10}, {25,3}, {-16,-25}, {-22,-10}, {-25,3}, {25,3}};
+    for(final int extraOffset : List.of(0, 4)) {
+      final var origins = new Vector3d[positions.length];
+      final var surfaces = new Vector3d[positions.length][];
+      final var clip = new StudioNativeReference.NativeClip();
+      clip.partCount = positions.length;
+      clip.poses = new short[1][positions.length][6];
+      for(int i = 0; i < positions.length; i++) {
+        final int x = positions[i][0] + (i == 15 ? extraOffset : 0);
+        origins[i] = new Vector3d(x, positions[i][1], 0);
+        surfaces[i] = new Vector3d[]{origins[i]};
+        clip.poses[0][i][3] = (short)x;
+        clip.poses[0][i][4] = (short)positions[i][1];
+      }
+      final var search = new StudioNpcAnalyzer.Search(origins, surfaces, 100, List.of(clip), true);
+      final var costs = new java.util.ArrayList<Double>();
+      enumerateAssignments(search, 0, 0, costs);
+      costs.sort(Double::compare);
+      assertTrue(costs.size() > 2);
+      search.visit(0, 0, 0);
+      assertFalse(search.exhausted);
+      assertEquals(costs.get(0), search.best.cost(), 1e-12);
+      assertEquals(costs.get(1), search.second.cost(), 1e-12);
+      if(extraOffset == 0) assertEquals(search.best.cost(), search.second.cost());
+    }
+  }
+
+  private static void enumerateAssignments(final StudioNpcAnalyzer.Search search, final int role, final int used,
+                                           final List<Double> costs) {
+    final int[] parents = {-1,0,1,0,3,4,0,6,7,1,9,10,1,12,13};
+    if(role == parents.length) {
+      costs.add(search.assignment().cost());
+      return;
+    }
+    for(int part = 0; part < search.origins.length; part++) {
+      if((used & 1 << part) != 0 || role > 0 && !search.plausible(role, search.chosen[parents[role]], part)) continue;
+      search.chosen[role] = part;
+      enumerateAssignments(search, role + 1, used | 1 << part, costs);
+    }
   }
 
   @Test @Tag("filesystem-privilege") void linkedNpcPayloadIsRejectedEvenWithThePinnedBytes() throws IOException {

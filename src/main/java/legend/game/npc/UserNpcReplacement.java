@@ -13,7 +13,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Release-only diagnostic state. This class never changes the actor or renderer. */
+/** Release session, rule selection and per-frame submission evidence. */
 public final class UserNpcReplacement {
   private static final Logger LOGGER = LogManager.getLogger(UserNpcReplacement.class);
   private static volatile Session session;
@@ -25,6 +25,7 @@ public final class UserNpcReplacement {
     final Map<String, List<NpcRule>> byModel;
     final IdentityHashMap<SubmapObject210, Boolean> nativeDraws = new IdentityHashMap<>();
     final IdentityHashMap<Model124, Boolean> hdDraws = new IdentityHashMap<>();
+    final IdentityHashMap<Model124, Boolean> npcDraws = new IdentityHashMap<>();
     NpcRegistry.Receipt published;
     NpcRegistry.Receipt candidate;
     Object scene;
@@ -53,12 +54,40 @@ public final class UserNpcReplacement {
 
   public static boolean hasActiveRules() { return session != null; }
 
+  public static boolean watches(final Model124 model) {
+    final var active = session;
+    return active != null && active.byModel.containsKey(model.nativeModelSha256) && !active.hdDraws.containsKey(model)
+      && !active.npcDraws.containsKey(model);
+  }
+
+  public static void submitNpc(final Model124 model) {
+    final var active = session;
+    if(active != null) active.npcDraws.put(model, Boolean.TRUE);
+  }
+
+  public static NpcRule winner(final NpcTargetSnapshot target) {
+    final var active = session;
+    if(active == null || target == null || !target.eligible() || target.sobjIndex_130() == null) return null;
+    final var rules = active.byModel.get(target.model_sha256());
+    if(rules == null) return null;
+    final var decision = NpcResolver.resolve(target, rules);
+    if(decision.packageId() == null) return null;
+    return rules.stream().filter(rule -> rule.id().equals(decision.winner())).findFirst().orElse(null);
+  }
+
+  public static NpcRegistry.RenderPayload load(final NpcRule rule) throws IOException {
+    final var active = session;
+    if(active == null || !active.revision.activeRules().contains(rule)) throw new IOException("Inactive NPC rule");
+    return NpcRegistry.loadForRendering(active.state, rule);
+  }
+
   public static void beginFrame() {
     final var active = session;
     if(active != null) {
       active.candidate = null;
       active.nativeDraws.clear();
       active.hdDraws.clear();
+      active.npcDraws.clear();
     }
   }
 
@@ -94,6 +123,10 @@ public final class UserNpcReplacement {
   }
 
   public static void observe(final Object scene, final NpcTargetSnapshot target) {
+    observe(scene, target, false);
+  }
+
+  private static void observe(final Object scene, final NpcTargetSnapshot target, final boolean submitted) {
     final var active = session;
     if(active == null) return;
     if(active.scene != scene) {
@@ -104,7 +137,9 @@ public final class UserNpcReplacement {
     final var decision = NpcResolver.resolve(target, active.byModel.getOrDefault(target.model_sha256(), List.of()));
     if(decision.matching().isEmpty()) return;
     if(active.candidate == null || target.sobjIndex_130() < active.candidate.target().sobjIndex_130()) {
-      active.candidate = new NpcRegistry.Receipt(Instant.now().toString(), active.pin, target, decision);
+      final var result = submitted ? new NpcResolver.Decision(NpcResolver.Outcome.HD_SUBMITTED,
+        decision.matching(), decision.winner(), decision.packageId()) : decision;
+      active.candidate = new NpcRegistry.Receipt(Instant.now().toString(), active.pin, target, result);
     }
   }
 
@@ -112,7 +147,8 @@ public final class UserNpcReplacement {
     final var active = session;
     if(active == null) return;
     if(active.scene instanceof final RetailSubmap retail) {
-      active.nativeDraws.forEach((actor, drawn) -> observe(retail, retail.npcTarget(actor, drawn, active.hdDraws.containsKey(actor.model_00))));
+      active.nativeDraws.forEach((actor, drawn) -> observe(retail, retail.npcTarget(actor, drawn, active.hdDraws.containsKey(actor.model_00)),
+        active.npcDraws.containsKey(actor.model_00)));
     }
     final var next = active.candidate;
     final var previous = active.published;

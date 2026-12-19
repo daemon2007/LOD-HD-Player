@@ -72,6 +72,7 @@ public final class NpcRegistry {
   public record Package(String id, String sha256, NpcAnalysisProfile profile) {
     public Package(final String id, final String sha256) { this(id, sha256, null); }
   }
+  public record RenderPayload(NpcAnalysisProfile profile, byte[] sourceGlb) { }
   public record Receipt(String recordedAt, String revisionPin, NpcTargetSnapshot target, NpcResolver.Decision decision) { }
 
   private NpcRegistry() { }
@@ -139,8 +140,32 @@ public final class NpcRegistry {
   }
 
   private static Package verifyPackageDirectory(final Path dir, final String id) throws IOException {
+    return inspectPackage(dir, id, null).metadata();
+  }
+
+  private record Inspection(Package metadata, byte[] glb) { }
+
+  /** Load once per winning package. Only return the exact bytes checked against the pinned manifest. */
+  public static RenderPayload loadForRendering(final Path state, final NpcRule winner) throws IOException {
+    if(winner.packageId() == null || NpcTargetSnapshot.reservedModel(winner.modelSha())) {
+      throw new IOException("Ineligible NPC render rule");
+    }
+    final Path root = root(state, false);
+    if(root == null) throw new IOException("Missing NPC package directory");
+    final var checked = inspectPackage(root.resolve(winner.packageId()), winner.packageId(), winner.packageSha());
+    final var profile = checked.metadata().profile();
+    if(profile == null || !winner.modelSha().equals(profile.modelSha()) || checked.glb() == null) {
+      throw new IOException("NPC package lacks a matching render profile");
+    }
+    return new RenderPayload(profile, checked.glb());
+  }
+
+  private static Inspection inspectPackage(final Path dir, final String id, final String expectedManifest) throws IOException {
     ordinary(dir, true);
     final byte[] bytes = readFile(dir.resolve("manifest.json"));
+    final String pin = hash(bytes);
+    if(expectedManifest != null && !pin.equals(expectedManifest)) throw new IOException("NPC package changed: " + id);
+    byte[] glb = null;
     final JsonObject header = parse(bytes, JsonObject.class);
     NpcAnalysisProfile profile = null;
     if(new JsonPrimitive(PROFILE_SCHEMA).equals(header.get("schema"))) {
@@ -150,15 +175,18 @@ public final class NpcRegistry {
       }
       verifyEntries(dir, Set.of("manifest.json", "profile.json", "source.glb"));
       final byte[] profileBytes = readFile(dir.resolve("profile.json"));
-      for(final var entry : manifest.files().entrySet()) {
-        final String name = entry.getKey();
-        final String expected = entry.getValue();
-        final String actual = "profile.json".equals(name) ? hash(profileBytes) : hashFile(dir.resolve(name), PAYLOAD_LIMITS.get(name));
-        if(!actual.equals(expected)) {
-          throw new IOException("NPC payload integrity check failed: " + name);
-        }
-      }
+      if(!hash(profileBytes).equals(manifest.files().get("profile.json"))) throw new IOException("NPC profile integrity check failed");
       profile = parse(profileBytes, NpcAnalysisProfile.class);
+      final Path source = dir.resolve("source.glb");
+      if(expectedManifest != null) {
+        ordinary(source, false);
+        try(final var stream = Files.newInputStream(source, LinkOption.NOFOLLOW_LINKS)) {
+          glb = stream.readNBytes(MAX_GLB_BYTES + 1);
+        }
+        if(glb.length == 0 || glb.length > MAX_GLB_BYTES) throw new IOException("Invalid NPC GLB size");
+      }
+      final String glbPin = glb == null ? hashFile(source, MAX_GLB_BYTES) : hash(glb);
+      if(!glbPin.equals(manifest.files().get("source.glb"))) throw new IOException("NPC payload integrity check failed: source.glb");
     } else {
       final Manifest manifest = parse(bytes, Manifest.class);
       if(!"npc-dry-run-package-v1".equals(manifest.schema()) || !id.equals(manifest.id())) {
@@ -166,7 +194,7 @@ public final class NpcRegistry {
       }
       verifyEntries(dir, Set.of("manifest.json"));
     }
-    return new Package(id, hash(bytes), profile);
+    return new Inspection(new Package(id, pin, profile), glb);
   }
 
   private static void verifyEntries(final Path dir, final Set<String> expected) throws IOException {

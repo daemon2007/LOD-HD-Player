@@ -2294,6 +2294,7 @@ public class SMap extends EngineState<SMap> {
   private FlowControl scriptLoadSobjModelAndAnimation(final RunningScript<?> script) {
     final SubmapObject210 sobj = SCRIPTS.getObject(script.params_20[0].get(), SubmapObject210.class);
     final Model124 model = sobj.model_00;
+    if(this.submap instanceof final RetailSubmap retail) retail.npcRenderer.remove(sobj);
     model.deleteModelParts(); // Clear old model objs first
 
     final int index = script.params_20[1].get();
@@ -3149,12 +3150,16 @@ public class SMap extends EngineState<SMap> {
       }
 
       //LAB_800e1334
-      this.renderSmapModel(sobj.model_00, sobj.texture);
-      if(legend.game.npc.UserNpcReplacement.hasActiveRules() && this.submap instanceof final RetailSubmap retail) {
-        final int parts = sobj.model_00.modelParts_00.length;
-        final long drawMask = parts >= 64 ? -1L : (1L << parts) - 1;
-        final boolean nativeDraw = (~sobj.model_00.partInvisible_f4 & drawMask) != 0;
-        legend.game.npc.UserNpcReplacement.fieldRendered(retail, sobj, nativeDraw);
+      if(legend.game.npc.UserNpcReplacement.watches(sobj.model_00) && this.submap instanceof final RetailSubmap retail) {
+        retail.npcRenderer.render(retail, sobj, () -> {
+          this.renderSmapModel(sobj.model_00, sobj.texture);
+          final int parts = sobj.model_00.modelParts_00.length;
+          final long drawMask = parts >= 64 ? -1L : (1L << parts) - 1;
+          final boolean nativeDraw = (~sobj.model_00.partInvisible_f4 & drawMask) != 0;
+          legend.game.npc.UserNpcReplacement.fieldRendered(retail, sobj, nativeDraw);
+        });
+      } else {
+        this.renderSmapModel(sobj.model_00, sobj.texture);
       }
 
       if(sobj.flatLightingEnabled_1c4) {
@@ -3482,6 +3487,7 @@ public class SMap extends EngineState<SMap> {
 
   @Method(0x800e3df4L)
   private void scriptDestructor(final ScriptState<SubmapObject210> state, final SubmapObject210 sobj) {
+    if(this.submap instanceof final RetailSubmap retail) retail.npcRenderer.remove(sobj);
     //LAB_800e3e24
     for(int i = 0; i < this.submap.objects.size(); i++) {
       if(this.sobjs_800c6880[i] == state) {

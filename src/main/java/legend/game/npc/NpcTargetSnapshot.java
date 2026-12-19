@@ -54,6 +54,7 @@ public record NpcTargetSnapshot(Integer sobjIndex_130, int sobjIndex_12e, int di
       case "0fc981d7da33af7e4953ca88ef937cc6c4e3c0dacf0e8303925140221dfe9317", // King Albert
            "ddc09e178c39add18bac53ce04b066088aa6b459b58062c4592f5134b3013c84",
            "8b10b09677ed27b9ed65a0d92989ac0b40496ecb1bace57b372b82fbe4e1866e", // Plos
+           "702acec4c015da8552fb291735ae7ac518249617ddda9fe95bdf26a3b66a79dd", // Cloaked Lloyd
            FeyrbrandSkin.NATIVE_SHA, UrobolusFieldHdModel.FIELD_NATIVE_SHA,
            FruegelMod.ARMED_NATIVE_SHA, FruegelMod.UNARMED_NATIVE_SHA -> true;
       default -> PartyModels.SHA.contains(sha);

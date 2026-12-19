@@ -941,8 +941,19 @@ public class RenderEngine {
             this.api.backfaceCulling(entry.obj.useBackfaceCulling());
           }
 
-          entry.useTexture();
-          entry.render(null, layer);
+          if(entry.obj instanceof final Obj.OpaqueDrawGuard guard) {
+            if(!guard.failed()) {
+              try {
+                entry.useTexture();
+                entry.render(null, layer);
+              } catch(final RuntimeException | LinkageError failure) {
+                guard.onDrawFailure(failure);
+              }
+            }
+          } else {
+            entry.useTexture();
+            entry.render(null, layer);
+          }
         }
 
         // First pass of translucency rendering - renders opaque pixels with translucency bit not set for translucent primitives (note: does not apply to 24bpp textures)

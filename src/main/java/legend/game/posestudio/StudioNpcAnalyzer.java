@@ -183,7 +183,7 @@ final class StudioNpcAnalyzer {
     return false;
   }
 
-  private static final class Search {
+  static final class Search {
     private record Option(int part, double cost) { }
     private record Link(double attachment, double endpoint) {
       double cost() { return 0.40 * this.attachment + 0.20 * this.endpoint; }

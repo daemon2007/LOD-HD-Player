@@ -54,7 +54,7 @@ final class StudioNpcRules extends VBox {
     this.disable.setOnAction(e -> this.edit(false, true));
     final Button refresh = new Button("Refresh NPCs");
     refresh.setOnAction(e -> this.refresh(this.state));
-    this.getChildren().addAll(new Label("Dry run only. Rules never change models or rendering in MVP 1."), this.rules,
+    this.getChildren().addAll(new Label("Restart Play HD to apply verified NPC packages. Legacy packages are dry runs."), this.rules,
       new HBox(7, this.useDefault, this.rollback, this.disable, refresh), this.details, this.status);
   }
 
@@ -84,7 +84,7 @@ final class StudioNpcRules extends VBox {
     this.disable.setDisable(this.history == null || this.history.current().disabled() || this.history.current().rules().isEmpty());
     final String selection = selected == null ? "" : "Selected rule: " + selected.id() + " · " + selected.qualifiers()
       + "\nPackage: " + (selected.packageId() == null ? "Use default" : selected.packageId() + " @ " + selected.packageSha()) + '\n';
-    this.details.setText(selection + (this.receipt == null ? "No current dry-run receipt." : "Last dry run: " + this.receipt.recordedAt()
+    this.details.setText(selection + (this.receipt == null ? "No current NPC receipt." : "Last NPC decision: " + this.receipt.recordedAt()
       + " · " + location(this.receipt.target()) + "\n" + decision(this.receipt.decision())));
   }
 
@@ -178,8 +178,8 @@ final class StudioNpcRules extends VBox {
       final var history = NpcRegistry.read(state);
       final var dialog = new Dialog<ButtonType>();
       dialog.initOwner(owner);
-      dialog.setTitle("Author NPC dry-run rule");
-      final var publish = new ButtonType("Publish dry-run rule", javafx.scene.control.ButtonBar.ButtonData.OK_DONE);
+      dialog.setTitle("Author NPC rule");
+      final var publish = new ButtonType("Publish NPC rule", javafx.scene.control.ButtonBar.ButtonData.OK_DONE);
       dialog.getDialogPane().getButtonTypes().addAll(publish, ButtonType.CANCEL);
       final var targetChoice = new ComboBox<Match>();
       targetChoice.getItems().setAll(catalog.choices());

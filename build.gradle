@@ -143,8 +143,12 @@ jar {
       'Implementation-Commit': providers.gradleProperty('buildCommit').getOrElse('unrecorded')
     )
   }
-  // Unified trunk: Studio sources share src/main but ship only in posestudio.jar (poseStudioJar); the Player jar stays as before.
-  exclude 'legend/game/posestudio/**', 'hdposestudio/**', 'coverage/**'
+  // The headless GLB decoder and role mapper validate the same bytes in both applications.
+  exclude 'hdposestudio/**', 'coverage/**'
+  exclude { entry ->
+    !entry.directory && entry.path.startsWith('legend/game/posestudio/') &&
+      !(entry.name ==~ /StudioCharacter(Glb|Mapper)(\$.*)?\.class/)
+  }
 }
 
 tasks.register('updaterJar', Jar) {

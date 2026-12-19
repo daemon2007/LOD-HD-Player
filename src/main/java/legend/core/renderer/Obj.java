@@ -11,6 +11,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 public abstract class Obj {
+  /** Optional recovery for an opaque replacement whose native owner can resume on the next frame. */
+  public interface OpaqueDrawGuard {
+    boolean failed();
+    void onDrawFailure(Throwable cause);
+  }
+
   private static final Logger LOGGER = LogManager.getFormatterLogger(Obj.class);
   private static boolean shouldLog = true;
 
