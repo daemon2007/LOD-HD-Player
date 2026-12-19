@@ -413,6 +413,27 @@ class NpcReplacementTest {
     assertTrue(new NpcFieldDraw(profile).render(model, live, () -> true, () -> assertEquals(0x17fffL, model.partInvisible_f4)));
   }
 
+  @Test void lateDrawFailureRestoresNativeMaskWithoutQuarantiningSibling() {
+    final var base = this.profile();
+    final var profile = new NpcAnalysisProfile(base.version(), MODEL, MODEL, 17, MODEL, MODEL, 0, base.disposition(),
+      base.drivers(), List.of(15, 16), base.jointDrivers());
+    final var first = new NpcFieldDraw(profile);
+    final var sibling = new NpcFieldDraw(profile);
+    final var model = new Model124("npc");
+    model.nativeModelSha256 = MODEL;
+    model.modelParts_00 = new ModelPart10[17];
+    model.partInvisible_f4 = 1L << 16;
+    final var target = new NpcTargetSnapshot(3, 3, 1, 203, 0, 66, 0, SCRIPT, MODEL, TIM, VERIFIED_RETAIL, false, false, false);
+    final var otherTarget = new NpcTargetSnapshot(4, 4, 1, 203, 0, 66, 0, SCRIPT, MODEL, TIM, VERIFIED_RETAIL, false, false, false);
+    assertTrue(first.render(model, target, () -> true, () -> assertEquals(0x17fffL, model.partInvisible_f4)));
+    first.onDrawFailure(new IllegalStateException("injected draw failure after submission"));
+    assertTrue(first.failed());
+    assertFalse(first.render(model, target, () -> fail("Quarantined body queued"), () -> assertEquals(1L << 16, model.partInvisible_f4)));
+    assertTrue(sibling.render(model, otherTarget, () -> true, () -> assertEquals(0x17fffL, model.partInvisible_f4)));
+    assertFalse(sibling.failed());
+    assertEquals(1L << 16, model.partInvisible_f4);
+  }
+
   @Test void branchAndBoundMatchesUnprunedSearchIncludingTiedHands() {
     final int[][] positions = {{0,0}, {0,-20}, {0,-40}, {7,5}, {7,25}, {7,45}, {-7,5}, {-7,25}, {-7,45},
       {16,-25}, {22,-10}, {25,3}, {-16,-25}, {-22,-10}, {-25,3}, {25,3}};

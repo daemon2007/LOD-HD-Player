@@ -4,6 +4,7 @@ import legend.core.gte.MV;
 import legend.core.renderer.BufferUsage;
 import legend.core.renderer.Mesh;
 import legend.core.renderer.MeshObj;
+import legend.core.renderer.Obj;
 import legend.core.renderer.QueuedModelTmd;
 import legend.core.renderer.Texture;
 import legend.core.renderer.VertexOrder;
@@ -28,11 +29,13 @@ final class NpcFieldRenderer {
   private final Map<String, NpcFieldBinding> assets = new HashMap<>();
   private final Map<SubmapObject210, Instance> instances = new IdentityHashMap<>();
   private final Map<SubmapObject210, NpcRule> rejected = new IdentityHashMap<>();
+  private final Runnable close = this::close;
 
   void render(final RetailSubmap scene, final SubmapObject210 actor, final Runnable nativePass) {
     final var model = actor.model_00;
     final var target = scene.npcTarget(actor, false, false);
     final var rule = UserNpcReplacement.winner(target);
+    if(rule == null) this.remove(actor);
     if(rule == null || rule.equals(this.rejected.get(actor))) {
       nativePass.run();
       return;
@@ -41,14 +44,19 @@ final class NpcFieldRenderer {
     try {
       final var source = scene.objects.get(actor.sobjIndex_12e);
       final var existing = this.instances.get(actor);
-      if(existing == null || !rule.equals(existing.rule) || existing.source != source) {
+      if(existing != null && existing.source == source && rule.equals(existing.rule) && existing.draw.failed()) {
+        this.remove(actor);
+        this.rejected.put(actor, rule);
+        instance = null;
+      } else if(existing == null || !rule.equals(existing.rule) || existing.source != source) {
         this.remove(actor);
         var asset = this.assets.get(rule.packageSha());
         if(asset == null) {
           asset = new NpcFieldBinding(UserNpcReplacement.load(rule));
-          this.assets.put(rule.packageSha(), asset);
         }
         instance = new Instance(rule, source, actor.sobjIndex_12e, model, asset);
+        this.assets.put(rule.packageSha(), asset);
+        if(this.instances.isEmpty()) RENDERER.events().onClose(this.close);
         this.instances.put(actor, instance);
       } else {
         instance = existing;
@@ -59,7 +67,9 @@ final class NpcFieldRenderer {
       nativePass.run();
       return;
     }
-    if(instance.draw.render(model, target, () -> instance.queue(actor), nativePass)) {
+    if(instance == null) {
+      nativePass.run();
+    } else if(instance.draw.render(model, target, () -> instance.queue(actor), nativePass)) {
       UserNpcReplacement.submitNpc(model);
       if(legend.game.devbridge.NativeActorDiscovery.enabled()) legend.game.devbridge.NativeActorDiscovery.submitHd(model);
     }
@@ -68,13 +78,26 @@ final class NpcFieldRenderer {
   void remove(final SubmapObject210 actor) {
     this.rejected.remove(actor);
     final var instance = this.instances.remove(actor);
-    if(instance != null) instance.delete();
-    if(instance != null && this.instances.values().stream().noneMatch(other -> other.rule.packageSha().equals(instance.rule.packageSha()))) {
+    if(instance == null) return;
+    instance.delete();
+    if(this.instances.isEmpty()) RENDERER.events().removeClose(this.close);
+    if(this.instances.values().stream().noneMatch(other -> other.rule.packageSha().equals(instance.rule.packageSha()))) {
       this.assets.remove(instance.rule.packageSha());
     }
   }
 
   void clear() {
+    if(!this.instances.isEmpty()) RENDERER.events().removeClose(this.close);
+    this.dispose();
+  }
+
+  private void close() {
+    this.dispose();
+    Obj.deleteObjects();
+    Texture.deleteTextures();
+  }
+
+  private void dispose() {
     this.instances.values().forEach(Instance::delete);
     this.instances.clear();
     this.rejected.clear();
@@ -88,6 +111,18 @@ final class NpcFieldRenderer {
     if(locator == null) return null;
     final int member = Integer.parseInt(locator.substring(locator.lastIndexOf('/') + 1));
     return member > index * 33 && member < (index + 1) * 33 ? source.animations.get(slot) : null;
+  }
+
+  private static final class Body extends MeshObj implements Obj.OpaqueDrawGuard {
+    private final NpcFieldDraw draw;
+
+    Body(final String label, final Mesh mesh, final NpcFieldDraw draw) {
+      super(label, new Mesh[]{mesh}, true);
+      this.draw = draw;
+    }
+
+    @Override public boolean failed() { return this.draw.failed(); }
+    @Override public void onDrawFailure(final Throwable cause) { this.draw.onDrawFailure(cause); }
   }
 
   private static final class Instance {
@@ -128,11 +163,14 @@ final class NpcFieldRenderer {
           pending.attribute(i, offset, sizes[i], 16);
           offset += sizes[i];
         }
-        this.object = new MeshObj(label, new Mesh[]{pending}, true);
+        this.object = new Body(label, pending, this.draw);
         this.mesh = pending;
       } catch(final RuntimeException | Error failure) {
-        if(pending != null) pending.delete();
-        this.texture.delete();
+        try {
+          if(pending != null) pending.delete();
+        } finally {
+          this.texture.delete();
+        }
         throw failure;
       }
     }

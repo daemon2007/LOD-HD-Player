@@ -1,5 +1,6 @@
 package legend.game.submap;
 
+import legend.core.renderer.Obj;
 import legend.game.npc.NpcAnalysisProfile;
 import legend.game.npc.NpcTargetSnapshot;
 import legend.game.types.Model124;
@@ -8,7 +9,7 @@ import org.apache.logging.log4j.LogManager;
 import java.io.IOException;
 
 /** Per-instance draw handoff. Construct only after the live form and its reference pose have been verified. */
-public final class NpcFieldDraw {
+public final class NpcFieldDraw implements Obj.OpaqueDrawGuard {
   @FunctionalInterface
   public interface Submission {
     /** Return true only after the HD body has been queued. */
@@ -18,6 +19,14 @@ public final class NpcFieldDraw {
   private final NpcAnalysisProfile profile;
   private final long covered;
   private boolean failed;
+
+  @Override public boolean failed() { return this.failed; }
+
+  @Override public void onDrawFailure(final Throwable failure) {
+    if(this.failed) return;
+    this.failed = true;
+    LogManager.getLogger(NpcFieldDraw.class).warn("NPC draw failed. Using native rendering for this instance.", failure);
+  }
 
   public NpcFieldDraw(final NpcAnalysisProfile profile) {
     this.profile = profile;
@@ -38,8 +47,7 @@ public final class NpcFieldDraw {
         try {
           submitted = body.queue();
         } catch(final IOException | RuntimeException | LinkageError failure) {
-          this.failed = true;
-          LogManager.getLogger(NpcFieldDraw.class).warn("NPC body submission failed. Using native rendering for this instance.", failure);
+          this.onDrawFailure(failure);
         }
       }
       model.partInvisible_f4 = submitted ? original | this.covered : original;
