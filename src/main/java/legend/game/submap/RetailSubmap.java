@@ -681,7 +681,8 @@ public class RetailSubmap extends Submap {
           }
         }
       }
-      if(!bridge) continue;
+      // Ordinary HD play also needs physical clip ownership for the reference and current pose.
+      if(!bridge && this.nativeActorBranch < 0) continue;
       obj.nativeActorAnimations = new String[obj.animations.size()];
       for(int slot = 0; slot < obj.animations.size(); slot++) {
         final int animationMember = member + 1 + slot;
