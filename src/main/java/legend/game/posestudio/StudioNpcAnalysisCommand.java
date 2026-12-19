@@ -18,7 +18,7 @@ final class StudioNpcAnalysisCommand {
     + "<fit-slots> <held-out-slots> <fit-first-reference-key> <infer-side|left-positive-x|left-negative-x> "
     + "[<confirmation-json|-> <source.glb> <state-directory> <package-id>]";
 
-  private record Confirmation(String evidenceSha, Map<String, Integer> drivers, List<Integer> retainedParts) { }
+  record Confirmation(String evidenceSha, String leftAxis, Map<String, Integer> drivers, List<Integer> retainedParts) { }
 
   private StudioNpcAnalysisCommand() { }
 
@@ -42,9 +42,11 @@ final class StudioNpcAnalysisCommand {
       default -> throw new IOException(USAGE);
     };
     var result = StudioNpcAnalyzer.analyze(vertices, fit, heldOut, key, leftPositive, false);
+    String axisSource = "infer-side".equals(args[7]) ? "unverified default" : "command line";
     if("infer-side".equals(args[7]) && result.proposal() != null) {
       final int forward = StudioNpcAnalyzer.toeForwardSign(vertices, fit, result.proposal());
       if(forward != 0) {
+        axisSource = "inferred from feet";
         leftPositive = forward < 0;
         result = StudioNpcAnalyzer.analyze(vertices, fit, heldOut, key, leftPositive, true);
       }
@@ -58,12 +60,17 @@ final class StudioNpcAnalysisCommand {
     final var report = new java.util.TreeMap<String, Object>();
     report.put("modelSha", modelSha);
     report.put("leftAxis", axis);
+    report.put("axisSource", axisSource);
     report.put("evidenceSha", evidenceSha);
     report.put("result", result);
     System.out.println(json.toJson(report));
+    if(result.outcome() == StudioNpcAnalyzer.Outcome.MANUAL_CONFIRMATION || args.length == 12 && !"-".equals(args[8])) {
+      System.err.println("Confirm anatomical left: " + axis + " (" + axisSource
+        + "). Check the driver map and include leftAxis in the confirmation JSON. Rerun with the opposite axis if needed.");
+    }
     if(args.length == 8) return;
 
-    final Confirmation confirmation = readConfirmation(args[8], evidenceSha, json);
+    final Confirmation confirmation = readConfirmation(args[8], evidenceSha, axis, json);
     if(confirmation == null) {
       if(result.outcome() != StudioNpcAnalyzer.Outcome.AUTOMATIC) {
         throw new IOException("This evidence does not qualify for automatic package creation");
@@ -94,7 +101,7 @@ final class StudioNpcAnalysisCommand {
     System.out.println(json.toJson(installed));
   }
 
-  private static Confirmation readConfirmation(final String file, final String evidenceSha,
+  static Confirmation readConfirmation(final String file, final String evidenceSha, final String axis,
                                                final com.google.gson.Gson json) throws IOException {
     if("-".equals(file)) return null;
     final Confirmation confirmation;
@@ -103,7 +110,9 @@ final class StudioNpcAnalysisCommand {
       if(bytes.length > 8192) throw new IOException("NPC confirmation file exceeds 8 KiB");
       confirmation = json.fromJson(new String(bytes, java.nio.charset.StandardCharsets.UTF_8), Confirmation.class);
     }
+    // Older confirmations bind the side through evidenceSha alone.
     if(confirmation == null || !evidenceSha.equals(confirmation.evidenceSha())
+      || confirmation.leftAxis() != null && !axis.equals(confirmation.leftAxis())
       || confirmation.drivers() == null || confirmation.retainedParts() == null) {
       throw new IOException("Confirmation must bind the inspected evidence and classify every native part");
     }
