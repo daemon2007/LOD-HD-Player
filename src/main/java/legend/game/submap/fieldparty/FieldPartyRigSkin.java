@@ -67,6 +67,49 @@ public final class FieldPartyRigSkin {
     this(vertices, assets, expectedSource, null);
   }
 
+  /** Per-actor palette for a verified, in-memory NPC bind. Geometry and weights are shared read-only. */
+  public FieldPartyRigSkin(final float[] vertices, final legend.game.posestudio.StudioCharacterGlb.Model mesh,
+                           final legend.game.posestudio.StudioCharacterMapper.Mapping mapping,
+                           final legend.game.npc.NpcAnalysisProfile profile, final Matrix3f[] rotationBases,
+                           final float uniformScale, final Vector3f reference, final Vector3f target) throws IOException {
+    source = vertices;
+    count = mesh.vertexCount;
+    influences = mesh.joints;
+    weights = mesh.weights;
+    joints = mesh.jointCount;
+    nativeParts = profile.partCount();
+    hipsPart = profile.drivers().get("Hips");
+    scale = uniformScale;
+    hipsReference = new Vector3f(reference);
+    rootTarget = new Vector3f(target);
+    rootJoint = mapping.anchors[legend.game.posestudio.StudioCharacterMapper.HIPS];
+    restMinYStudio = mesh.boundsMin[1];
+    calibrationFingerprint = "";
+    importedCalibration = false;
+    if(!mapping.accepted() || joints != profile.jointDrivers().size() || joints != rotationBases.length
+      || vertices.length != count * 16 || !Float.isFinite(scale) || scale <= 0
+      || !reference.isFinite() || !target.isFinite()) throw new IOException("Invalid NPC skin inputs");
+    parents = mapping.parents.clone();
+    names = mesh.jointNames.clone();
+    drivers = profile.jointDrivers().stream().mapToInt(Integer::intValue).toArray();
+    order = new int[joints];
+    pivots = new Vector3f[joints];
+    positions = new Vector3f[joints];
+    mappings = new Matrix3f[joints];
+    bases = rotationBases;
+    affines = new float[joints][12];
+    normals = new float[joints][9];
+    for(int j = 0; j < joints; j++) {
+      final double[] p = mesh.pivots[j];
+      pivots[j] = new Vector3f((float)p[0], (float)p[1], (float)p[2]);
+      positions[j] = new Vector3f();
+      mappings[j] = new Matrix3f();
+      if(!pivots[j].isFinite() || !bases[j].isFinite() || Math.abs(bases[j].determinant() - 1) > 1e-4f
+        || (parents[j] < 0) != (j == rootJoint) || parents[j] >= joints) throw new IOException("Invalid NPC joint basis or parent");
+    }
+    sortParents();
+  }
+
   public FieldPartyRigSkin(final float[] vertices, final Path assets, final String expectedSource, final String meshSha) throws IOException {
     source=vertices.clone();count=source.length/16;
     final byte[] bindBytes = Files.readAllBytes(assets.resolve("bind.json"));
@@ -98,8 +141,7 @@ public final class FieldPartyRigSkin {
     if(b.has("joint_limits")){var list=b.getAsJsonArray("joint_limits");limitJoint=new int[list.size()];limitReference=new int[list.size()];limitCap=new float[list.size()];
       for(int i=0;i<list.size();i++){var o=list.get(i).getAsJsonObject();limitJoint[i]=o.get("joint").getAsInt();limitReference[i]=o.get("reference").getAsInt();limitCap[i]=(float)Math.toRadians(o.get("max_degrees").getAsDouble());
         if(limitJoint[i]<0||limitJoint[i]>=joints||limitReference[i]<0||limitReference[i]>=joints||limitCap[i]<0)throw new IOException("Invalid joint limit");}}
-    var visited=new boolean[joints];int next=0;
-    while(next<joints){boolean progress=false;for(int j=0;j<joints;j++)if(!visited[j]&&(parents[j]<0||visited[parents[j]])){order[next++]=j;visited[j]=true;progress=true;}if(!progress)throw new IOException("Cyclic source rig");}
+    sortParents();
     final byte[] weightBytes = Files.readAllBytes(assets.resolve("native-weights.bin"));
     var data=ByteBuffer.wrap(weightBytes).order(ByteOrder.LITTLE_ENDIAN);
     if(data.remaining()!=20L+count*32L||data.getInt()!=0x52574754||data.getInt()!=1||data.getInt()!=count||data.getInt()!=4||data.getInt()!=joints)throw new IOException("Invalid source rig weights");
@@ -117,6 +159,21 @@ public final class FieldPartyRigSkin {
       this.importedCalibration = false;
     }
   }
+  private void sortParents() throws IOException {
+    final boolean[] visited = new boolean[joints];
+    int next = 0;
+    while(next < joints) {
+      final int start = next;
+      for(int j = 0; j < joints; j++) {
+        if(!visited[j] && (parents[j] < 0 || visited[parents[j]])) {
+          order[next++] = j;
+          visited[j] = true;
+        }
+      }
+      if(next == start) throw new IOException("Cyclic source rig");
+    }
+  }
+
   public String calibrationFingerprint() { return this.calibrationFingerprint; }
   public boolean importedCalibration() { return this.importedCalibration; }
   public int joints(){return joints;}

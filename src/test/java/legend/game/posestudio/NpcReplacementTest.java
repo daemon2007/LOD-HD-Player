@@ -347,6 +347,30 @@ class NpcReplacementTest {
     assertEquals(NpcRegistry.EMPTY, NpcRegistry.read(this.state).current());
   }
 
+  @Test void liveWinnerHonoursScopeNativeBypassAndExistingOwners() throws IOException {
+    final var pkg = NpcRegistry.installAnalysis(this.state, "analysis", this.profile(), new byte[]{1});
+    final var actor = bale(3);
+    final var rule = NpcRule.forTarget("specific", PLACED_ACTOR, actor, pkg.id(), pkg.sha256());
+    NpcRegistry.publish(this.state, 0, old -> new NpcRegistry.Revision(0, false, List.of(rule)));
+    final var model = new Model124("fixture");
+    model.nativeModelSha256 = MODEL;
+    UserNpcReplacement.activate(this.state, false);
+    assertNull(UserNpcReplacement.winner(actor));
+    assertFalse(UserNpcReplacement.watches(model));
+    UserNpcReplacement.activate(this.state, true);
+    assertEquals(rule, UserNpcReplacement.winner(actor));
+    assertNull(UserNpcReplacement.winner(bale(4)));
+    assertNull(UserNpcReplacement.winner(target(null, 3, 66, 203, 0, MODEL, TIM, VERIFIED_RETAIL, false)));
+    assertTrue(UserNpcReplacement.watches(model));
+    UserNpcReplacement.submitHd(model);
+    assertFalse(UserNpcReplacement.watches(model));
+    UserNpcReplacement.beginFrame();
+    assertTrue(UserNpcReplacement.watches(model));
+    UserNpcReplacement.submitNpc(model);
+    assertFalse(UserNpcReplacement.watches(model));
+    assertTrue(NpcTargetSnapshot.reservedModel(legend.game.submap.fieldparty.FieldPartyModel.LLOYD_CLOAKED.nativeSha()));
+  }
+
   @Test void repinnedMalformedProfileCannotBindOverlappingDrivers() throws IOException {
     final var pkg = NpcRegistry.installAnalysis(this.state, "analysis", this.profile(), new byte[]{1});
     final var dir = this.state.resolve(NpcRegistry.DIRECTORY).resolve(pkg.id());

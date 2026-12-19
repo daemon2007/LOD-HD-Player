@@ -114,6 +114,7 @@ public class RetailSubmap extends Submap {
   private int nativeActorDisc;
   private int nativeActorBank;
   private int nativeActorBranch = -1;
+  final NpcFieldRenderer npcRenderer = new NpcFieldRenderer();
 
   public int nativeActorDisc() {
     return this.nativeActorDisc;
@@ -482,6 +483,7 @@ public class RetailSubmap extends Submap {
 
   @Override
   public void unload() {
+    this.npcRenderer.clear();
     previousSubmapCut_800bda08 = this.cut;
 
     if(this.theEnd_800d4bd0 != null) {
@@ -611,7 +613,8 @@ public class RetailSubmap extends Submap {
           continue;
         }
 
-        obj.animations.add(new TmdAnimationFile(data, !System.getProperty("fieldparty.animCorrection", "").isBlank()));
+        obj.animations.add(new TmdAnimationFile(data, legend.game.npc.UserNpcReplacement.hasActiveRules()
+          || !System.getProperty("fieldparty.animCorrection", "").isBlank()));
       }
 
       this.objects.add(obj);

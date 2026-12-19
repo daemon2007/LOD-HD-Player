@@ -5,7 +5,7 @@ import java.util.List;
 public final class NpcResolver {
   private NpcResolver() { }
 
-  public enum Outcome { INELIGIBLE, NO_MATCH, CONFLICT, USE_DEFAULT, DRY_RUN_MATCH }
+  public enum Outcome { INELIGIBLE, NO_MATCH, CONFLICT, USE_DEFAULT, DRY_RUN_MATCH, HD_SUBMITTED }
   public record Decision(Outcome outcome, List<String> matching, String winner, String packageId) {
     public Decision { matching = List.copyOf(matching); }
   }

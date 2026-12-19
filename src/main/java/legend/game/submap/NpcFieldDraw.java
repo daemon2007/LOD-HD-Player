@@ -37,7 +37,7 @@ public final class NpcFieldDraw {
         && model.modelParts_00.length == this.profile.partCount() && (original & this.covered) == 0) {
         try {
           submitted = body.queue();
-        } catch(final IOException | RuntimeException failure) {
+        } catch(final IOException | RuntimeException | LinkageError failure) {
           this.failed = true;
           LogManager.getLogger(NpcFieldDraw.class).warn("NPC body submission failed. Using native rendering for this instance.", failure);
         }
