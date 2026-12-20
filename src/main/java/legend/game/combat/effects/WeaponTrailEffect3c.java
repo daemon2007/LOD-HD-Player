@@ -9,6 +9,7 @@ import legend.core.renderer.PolyBuilder;
 import legend.core.renderer.VertexOrder;
 import legend.game.combat.bent.BattleEntity27c;
 import legend.game.combat.hd.HdBattleCorrections;
+import legend.game.combat.hd.HdBattleRenderHooks;
 import legend.game.combat.types.BattleObject;
 import legend.game.scripting.ScriptState;
 import legend.game.tmd.TmdObjTable1c;
@@ -233,9 +234,7 @@ public class WeaponTrailEffect3c implements Effect<EffectManagerParams.WeaponTra
       GsGetLw(this.parentModel_30.modelParts_00[this.dobjIndex_08].coord2_04, perspectiveTransformMatrix);
       (i == 0 ? this.smallestVertex_20 : this.largestVertex_10).mul(perspectiveTransformMatrix, segment.endpointCoords_04[i]); // Yes, I hate me for this syntax too
       segment.endpointCoords_04[i].add(perspectiveTransformMatrix.transfer);
-      if(trailOff != null) {
-        segment.endpointCoords_04[i].add(trailOff);
-      }
+      HdBattleRenderHooks.addOriginOffset(segment.endpointCoords_04[i], trailOff);
     }
 
     //LAB_800ce3e0

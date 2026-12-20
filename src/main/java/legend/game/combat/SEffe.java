@@ -31,7 +31,6 @@ import legend.game.combat.effects.DeffTmdRenderer14;
 import legend.game.combat.effects.Effect;
 import legend.game.combat.effects.EffectAttachment;
 import legend.game.combat.effects.EffectManagerData6c;
-import legend.game.combat.hd.HdBattleCorrections;
 import legend.game.combat.effects.EffectManagerParams;
 import legend.game.combat.effects.ElectricityEffect38;
 import legend.game.combat.effects.FrozenJetEffect28;
@@ -69,6 +68,7 @@ import legend.game.combat.effects.WsDragoonTransformationFeatherInstance70;
 import legend.game.combat.effects.WsDragoonTransformationFeathersEffect14;
 import legend.game.combat.environment.BattleLightStruct64;
 import legend.game.combat.environment.BattleStageDarkening1800;
+import legend.game.combat.hd.HdBattleRenderHooks;
 import legend.game.combat.particles.ParticleEffectData98;
 import legend.game.combat.particles.ParticleEffectInstance94;
 import legend.game.combat.types.BattleObject;
@@ -246,10 +246,7 @@ public final class SEffe {
     //LAB_800cf578
     sp0x28.rotationXYZ(sp0x20);
     sp0x28.transfer.set(manager.getPosition());
-    final Vector3f fxOff = HdBattleCorrections.effectOriginOffset(manager, sp0x28.transfer);
-    if(fxOff != null) {
-      sp0x28.transfer.add(fxOff);
-    }
+    HdBattleRenderHooks.offsetEffectOrigin(manager, sp0x28.transfer);
 
     in.mul(sp0x28, out);
     out.add(sp0x28.transfer);
@@ -290,8 +287,7 @@ public final class SEffe {
   /** @return Z */
   @Method(0x800cfb14L)
   public static float FUN_800cfb14(final EffectManagerData6c<?> manager, final Vector3f translation, final Vector2f out) {
-    final Vector3f fxOff = HdBattleCorrections.effectOriginOffset(manager, manager.params_10.trans_04);
-    final Vector3f origin = fxOff != null ? new Vector3f(manager.params_10.trans_04).add(fxOff) : manager.params_10.trans_04;
+    final Vector3f origin = HdBattleRenderHooks.effectProjectionOrigin(manager);
     return FUN_800cf7d4(manager.params_10.rot_10, origin, translation, out);
   }
 
@@ -299,8 +295,7 @@ public final class SEffe {
   @Method(0x800cfb94L)
   public static float FUN_800cfb94(final EffectManagerData6c<?> manager, final Vector3f rotation, final Vector3f translation, final Vector2f out) {
     final Vector3f tempRotation = new Vector3f(manager.params_10.rot_10).add(rotation);
-    final Vector3f fxOff = HdBattleCorrections.effectOriginOffset(manager, manager.params_10.trans_04);
-    final Vector3f origin = fxOff != null ? new Vector3f(manager.params_10.trans_04).add(fxOff) : manager.params_10.trans_04;
+    final Vector3f origin = HdBattleRenderHooks.effectProjectionOrigin(manager);
     return FUN_800cf7d4(tempRotation, origin, translation, out);
   }
 
@@ -731,10 +726,7 @@ public final class SEffe {
       transformMatrix.compose(transposedWs);
     }
     //LAB_800e8814
-    final Vector3f fxOff = HdBattleCorrections.effectOriginOffset(manager, transformMatrix.transfer);
-    if(fxOff != null) {
-      transformMatrix.transfer.add(fxOff);
-    }
+    HdBattleRenderHooks.offsetEffectOrigin(manager, transformMatrix.transfer);
   }
 
   /** Has some relation to rendering of certain effect sprites, like ones from HUD DEFF */

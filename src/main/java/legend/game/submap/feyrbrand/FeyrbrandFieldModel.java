@@ -3,6 +3,7 @@ package legend.game.submap.feyrbrand;
 import com.google.gson.JsonParser;
 import legend.core.gte.MV;
 import legend.core.renderer.*;
+import legend.game.combat.trellis.HdRenderContext;
 import legend.game.combat.trellis.TrellisMeshData;
 import legend.game.release.ReleaseRuntime;
 import legend.game.types.Model124;
@@ -39,7 +40,7 @@ public final class FeyrbrandFieldModel {
     }catch(Throwable e){if(made!=null)made.delete();if(loaded!=null)loaded.delete();throw e;}
   }
   public void update(Model124 model){long start=System.nanoTime();skin.apply(model,mesh.vertices());skinNanos=System.nanoTime()-start;start=System.nanoTime();mesh.update();uploadNanos=System.nanoTime()-start;}
-  public void queue(Model124 model){GsGetLw(model.coord2_14,root);legend.game.combat.trellis.HdLighting.apply(RENDERER.queueModel(object,root,QueuedModelTmd.class).texture(texture,0).screenspaceOffset(GPU.getOffsetX()+GTE.getScreenOffsetX()-184,GPU.getOffsetY()+GTE.getScreenOffsetY()-120).depthOffset(model.zOffset_a0*4).usePs1Depth(model.usePs1Depth));}
+  public void queue(Model124 model){GsGetLw(model.coord2_14,root);HdRenderContext.applyLegacyTmd(RENDERER.queueModel(object,root,QueuedModelTmd.class).texture(texture,0),model);}
   private boolean deleted;
   public void delete(){if(deleted)return;deleted=true;object.delete();texture.delete();liveObjects--;liveTextures--;liveMeshes--;}
 }

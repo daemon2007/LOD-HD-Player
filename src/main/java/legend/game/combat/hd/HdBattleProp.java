@@ -5,6 +5,7 @@ import com.google.gson.JsonParser;
 import legend.core.gpu.Rect4i;
 import legend.core.gte.MV;
 import legend.core.renderer.*;
+import legend.game.combat.trellis.HdRenderContext;
 import legend.game.combat.trellis.TrellisMeshData;
 import legend.game.types.Model124;
 import org.joml.Matrix3f;
@@ -326,7 +327,7 @@ final class HdBattleProp {
       legend.game.submap.fieldparty.BattleAnimationCorrection.recordWeapon(this.world);
     }
     GsGetLw(model.coord2_14, this.lightRoot);
-    final var queued = legend.game.combat.trellis.HdLighting.queueStandard(RENDERER, this.object, this.world, this.lightRoot).texture(this.texture, 0).depthOffset(model.zOffset_a0 * 4);
+    final var queued = legend.game.combat.trellis.HdLighting.queueStandard(RENDERER, this.object, this.world, this.lightRoot).texture(this.texture, 0).depthOffset(HdRenderContext.depthOffset(model));
     if(useScissor) {
       queued.scissor(scissor);
     }
@@ -431,7 +432,7 @@ final class HdBattleProp {
       legend.game.submap.fieldparty.BattleAnimationCorrection.recordWeapon(this.world);
     }
     GsGetLw(model.coord2_14, this.lightRoot);
-    final var queued = legend.game.combat.trellis.HdLighting.queueStandard(RENDERER, this.object, this.world, this.lightRoot).texture(this.texture, 0).depthOffset(model.zOffset_a0 * 4);
+    final var queued = legend.game.combat.trellis.HdLighting.queueStandard(RENDERER, this.object, this.world, this.lightRoot).texture(this.texture, 0).depthOffset(HdRenderContext.depthOffset(model));
     if(useScissor) {
       queued.scissor(scissor);
     }
@@ -459,7 +460,7 @@ final class HdBattleProp {
       this.world.set(this.mvA).setTranslation(this.mvA.transfer);
     }
     GsGetLw(model.coord2_14, this.lightRoot);
-    final var queued = legend.game.combat.trellis.HdLighting.queueStandard(RENDERER, this.object, this.world, this.lightRoot).texture(this.texture, 0).depthOffset(model.zOffset_a0 * 4);
+    final var queued = legend.game.combat.trellis.HdLighting.queueStandard(RENDERER, this.object, this.world, this.lightRoot).texture(this.texture, 0).depthOffset(HdRenderContext.depthOffset(model));
     if(useScissor) {
       queued.scissor(scissor);
     }

@@ -3,6 +3,7 @@ package legend.game.submap.dartfield;
 import com.google.gson.JsonParser;
 import legend.core.gte.MV;
 import legend.core.renderer.*;
+import legend.game.combat.trellis.HdRenderContext;
 import legend.game.combat.trellis.TrellisMeshData;
 import legend.game.types.Model124;
 import org.joml.Matrix3f;
@@ -114,9 +115,7 @@ public final class DartFieldSwordProp {
       this.world.set(rotated);
       this.world.transfer.set(p);
     }
-    legend.game.combat.trellis.HdLighting.apply(RENDERER.queueModel(this.object, this.world, QueuedModelTmd.class).texture(this.texture, 0)
-      .screenspaceOffset(GPU.getOffsetX() + GTE.getScreenOffsetX() - 184, GPU.getOffsetY() + GTE.getScreenOffsetY() - 120)
-      .depthOffset(model.zOffset_a0 * 4).usePs1Depth(model.usePs1Depth));
+    HdRenderContext.applyLegacyTmd(RENDERER.queueModel(this.object, this.world, QueuedModelTmd.class).texture(this.texture, 0), model);
     this.queuedFrames++;
   }
 

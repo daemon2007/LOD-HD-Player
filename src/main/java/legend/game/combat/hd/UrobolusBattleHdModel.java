@@ -4,6 +4,7 @@ import com.google.gson.JsonParser;
 import legend.core.gpu.Rect4i;
 import legend.core.gte.MV;
 import legend.core.renderer.*;
+import legend.game.combat.trellis.HdRenderContext;
 import legend.game.combat.trellis.TrellisMeshData;
 import legend.game.types.Model124;
 import org.joml.Matrix3d;
@@ -17,8 +18,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
 
-import static legend.core.GameEngine.GPU;
-import static legend.core.GameEngine.GTE;
 import static legend.core.GameEngine.RENDERER;
 import static legend.game.Graphics.GsGetLw;
 
@@ -172,7 +171,7 @@ final class UrobolusBattleHdModel implements HdBattleBody {
     this.mesh.update();
     GsGetLw(model.coord2_14, this.root);
     this.world.set(this.root).setTranslation(this.root.transfer);
-    final var queued = legend.game.combat.trellis.HdLighting.queueStandard(RENDERER, this.object, this.world, this.root).texture(this.texture, 0).depthOffset(model.zOffset_a0 * 4);
+    final var queued = legend.game.combat.trellis.HdLighting.queueStandard(RENDERER, this.object, this.world, this.root).texture(this.texture, 0).depthOffset(HdRenderContext.depthOffset(model));
     if(this.supportsCove(model.partInvisible_f4)) {
       queued.vertices(0, this.coveIndices);
     }
@@ -194,9 +193,7 @@ final class UrobolusBattleHdModel implements HdBattleBody {
   /** Field draw: the field TMD path, offsets and depth as {@code FeyrbrandFieldModel.queue}. */
   void queueField(final Model124 model) {
     GsGetLw(model.coord2_14, this.root);
-    legend.game.combat.trellis.HdLighting.apply(RENDERER.queueModel(this.object, this.root, QueuedModelTmd.class).texture(this.texture, 0)
-      .screenspaceOffset(GPU.getOffsetX() + GTE.getScreenOffsetX() - 184, GPU.getOffsetY() + GTE.getScreenOffsetY() - 120)
-      .depthOffset(model.zOffset_a0 * 4).usePs1Depth(model.usePs1Depth));
+    HdRenderContext.applyLegacyTmd(RENDERER.queueModel(this.object, this.root, QueuedModelTmd.class).texture(this.texture, 0), model);
     this.frames++;
   }
 

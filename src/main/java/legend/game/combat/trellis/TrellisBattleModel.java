@@ -104,7 +104,7 @@ public final class TrellisBattleModel {
     }
     lastPose = new Pose(this.root.transfer.x, this.root.transfer.y, this.root.transfer.z, model.currentKeyframe_94);
     final var queued = HdLighting.queueStandard(RENDERER, this.object, this.world, this.root)
-      .texture(this.texture, 0).depthOffset(model.zOffset_a0 * 4);
+      .texture(this.texture, 0).depthOffset(HdRenderContext.depthOffset(model));
     if(useScissor) queued.scissor(scissor);
     queuedFrames++;
   }

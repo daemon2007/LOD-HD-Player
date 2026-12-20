@@ -6,6 +6,7 @@ import legend.game.release.ReleaseRuntime;
 import com.google.gson.JsonParser;
 import legend.core.gte.MV;
 import legend.core.renderer.*;
+import legend.game.combat.trellis.HdRenderContext;
 import legend.game.combat.trellis.TrellisMeshData;
 import legend.game.types.Model124;
 import java.nio.file.*;
@@ -63,7 +64,7 @@ public final class DartFieldModel {
  }
  public void update(Model124 model){update(model,-1);}
  public void update(Model124 model,int animation){long start=System.nanoTime();skin.apply(model,mesh.vertices(),animation);lastSkinNanos=System.nanoTime()-start;start=System.nanoTime();mesh.update();lastUploadNanos=System.nanoTime()-start;}
- public void queue(Model124 model,Texture nativeTexture){if(sword!=null)sword.queue(model,nativeTexture,skin.deltaForPart(6));GsGetLw(model.coord2_14,root);legend.game.combat.trellis.HdLighting.apply(RENDERER.queueModel(object,root,QueuedModelTmd.class).texture(texture,0).screenspaceOffset(GPU.getOffsetX()+GTE.getScreenOffsetX()-184,GPU.getOffsetY()+GTE.getScreenOffsetY()-120).depthOffset(model.zOffset_a0*4).usePs1Depth(model.usePs1Depth));queuedFrames++;}
+ public void queue(Model124 model,Texture nativeTexture){if(sword!=null)sword.queue(model,nativeTexture,skin.deltaForPart(6));GsGetLw(model.coord2_14,root);HdRenderContext.applyLegacyTmd(RENDERER.queueModel(object,root,QueuedModelTmd.class).texture(texture,0),model);queuedFrames++;}
  public long swordQueuedFrames(){return sword==null?0:sword.queuedFrames;}
  public void delete(){if(sword!=null)sword.delete();object.delete();texture.delete();}
 }
