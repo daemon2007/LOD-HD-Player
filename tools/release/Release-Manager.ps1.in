@@ -12,9 +12,11 @@ param(
   [string]$NativeDestination,
   [string]$SaveSource,
   [string]$SaveDestination,
+  [ValidateNotNullOrEmpty()][string]$SceneryPack,
   [switch]$VerifyOnly
 )
 $ErrorActionPreference = 'Stop'
+if ($SceneryPack -and $Action -ne 'PlayHD') { throw '-SceneryPack requires HD mode.' }
 Add-Type -AssemblyName System.IO.Compression
 $utf8 = [Text.UTF8Encoding]::new($false, $true)
 $indexPin = '@INDEX_SHA256@'
@@ -547,6 +549,7 @@ try {
       Assert-Separate $root $jdk
       Assert-Separate $root ([IO.Path]::GetDirectoryName($native))
       $mode = @{RetailFiles=$native; VerifyOnly=($VerifyOnly -or $Action -eq 'Verify'); Native=($Action -eq 'PlayNative')}
+      if ($SceneryPack) { $mode.SceneryPack = $SceneryPack }
       Invoke-Release $index $root $jdk $mode
       break
     }
