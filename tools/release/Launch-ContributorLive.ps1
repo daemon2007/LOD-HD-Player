@@ -23,10 +23,10 @@ param(
   [switch]$Native,
   [switch]$DisableSessionRegistry,
   [switch]$VerifyOnly,
-  [switch]$HdPropPartLighting
+  [switch]$HdPropRootLighting
 )
 $ErrorActionPreference = 'Stop'
-if ($Native -and $HdPropPartLighting) { throw '-HdPropPartLighting requires HD mode.' }
+if ($Native -and $HdPropRootLighting) { throw '-HdPropRootLighting requires HD mode.' }
 Add-Type -AssemblyName System.IO.Compression
 
 function Get-OrdinaryPath([string]$InputPath, [bool]$Directory) {
@@ -198,9 +198,9 @@ try {
         "-Ddevbridge.engineId=$EngineId"
       )) { $arguments.Add($a) }
       if ($DisableSessionRegistry) { $arguments.Add('-Ddevbridge.registryDir=off') }
-      if ($HdPropPartLighting) {
-        $arguments.Add('-Dhd.lighting.propPartRotation=true')
-        Write-Host 'Experimental HD rigid-prop part lighting enabled.'
+      if ($HdPropRootLighting) {
+        $arguments.Add('-Dhd.lighting.propPartRotation=false')
+        Write-Host 'HD rigid-prop root-lighting fallback enabled.'
       }
       foreach ($cp in $corrProps) { $arguments.Add($cp) }
       foreach ($a in @(

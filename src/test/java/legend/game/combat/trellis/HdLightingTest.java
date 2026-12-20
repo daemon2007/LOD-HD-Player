@@ -45,31 +45,42 @@ class HdLightingTest {
   }
 
   @Test
-  void rigidPropUsesExistingRootLightWhenUnsetOrFalse() throws Exception {
+  void rigidPropUsesRootLightingWhenExplicitlyDisabled() throws Exception {
     final Matrix4f draw = propDraw();
     final MV root = propRoot();
     final Matrix4f expected = queuedDirection(draw, root, false);
-    assertEquals(expected, queuedDirection(draw, root, true));
     System.setProperty("hd.lighting.propPartRotation", "false");
+    assertEquals(expected, queuedDirection(draw, root, true));
+    System.setProperty("hd.lighting.propPartRotation", "  FaLsE  ");
     assertEquals(expected, queuedDirection(draw, root, true));
   }
 
   @Test
-  void optedInRigidPropQueuesItsOwnRotationWithoutScaleOrTranslation() throws Exception {
-    System.setProperty("hd.lighting.propPartRotation", "true");
+  void rigidPropQueuesItsOwnRotationWithoutScaleOrTranslationByDefault() throws Exception {
     final Matrix4f draw = propDraw();
     final Matrix4f original = new Matrix4f(draw);
     final Matrix4f expected = new Matrix4f().rotationX(0.6f);
     assertTrue(expected.equals(queuedDirection(draw, propRoot(), true), 1e-6f));
     assertEquals(original, draw);
-
-    final Matrix4f invalid = new Matrix4f(draw).scale(0.0f, 1.0f, 1.0f);
-    assertEquals(queuedDirection(invalid, propRoot(), false), queuedDirection(invalid, propRoot(), true));
+    System.setProperty("hd.lighting.propPartRotation", "true");
+    assertTrue(expected.equals(queuedDirection(draw, propRoot(), true), 1e-6f));
+    assertEquals(original, draw);
   }
 
   @Test
-  void unlitPropPreservesLegacyLightingEvenWithOptIn() throws Exception {
-    System.setProperty("hd.lighting.propPartRotation", "true");
+  void invalidRigidPropBasesFallBackToRootLighting() throws Exception {
+    final Matrix4f degenerate = propDraw().scale(0.0f, 1.0f, 1.0f);
+    final Matrix4f reflected = propDraw().scale(-1.0f, 1.0f, 1.0f);
+    final Matrix4f nonFinite = propDraw().m00(Float.POSITIVE_INFINITY);
+    final MV root = propRoot();
+    final Matrix4f expected = queuedDirection(propDraw(), root, false);
+    assertEquals(expected, queuedDirection(degenerate, root, true), "degenerate basis");
+    assertEquals(expected, queuedDirection(reflected, root, true), "reflected basis");
+    assertEquals(expected, queuedDirection(nonFinite, root, true), "non-finite basis");
+  }
+
+  @Test
+  void unlitPropPreservesLegacyLightingWithDefaultPartRotation() throws Exception {
     System.setProperty("hd.lighting", "unlit");
     final Matrix4f draw = propDraw();
     final MV root = propRoot();
@@ -78,8 +89,7 @@ class HdLightingTest {
   }
 
   @Test
-  void optingInDoesNotChangeStandardBodyLighting() throws Exception {
-    System.setProperty("hd.lighting.propPartRotation", "true");
+  void defaultPartRotationDoesNotChangeStandardBodyLighting() throws Exception {
     final Matrix4f expected = new Matrix4f().rotationY(1.2f);
     assertTrue(expected.equals(queuedDirection(propDraw(), propRoot(), false), 1e-6f));
   }

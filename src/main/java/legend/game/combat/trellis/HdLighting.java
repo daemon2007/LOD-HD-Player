@@ -84,7 +84,7 @@ public final class HdLighting {
   }
 
   public static QueuedModelStandard queueStandardRigidProp(final RenderEngine renderer, final Obj object, final Matrix4f world, final MV root, final MV propRotation) {
-    if(Boolean.getBoolean("hd.lighting.propPartRotation") && isLit()) {
+    if(isLit() && !"false".equalsIgnoreCase(System.getProperty("hd.lighting.propPartRotation", "true").trim())) {
       world.normalize3x3(propRotation);
       propRotation.transfer.zero();
       // Only use a proper rotation, not a degenerate, reflected or sheared frame.
