@@ -38,13 +38,16 @@ function Get-SceneryArguments([string]$Folder, [string]$ProfileState, [string[]]
   # A local profile maps provider-specific subdirectories without redistributing provider data.
   $profile = Get-OrdinaryPath (Join-Path $ProfileState 'scenery.json') $false
   $settings = Get-Content -Raw -Encoding UTF8 -LiteralPath $profile | ConvertFrom-Json
+  $argsOut = [Collections.Generic.List[string]]::new()
   foreach ($key in 'disc1','later','arena') {
-    $leaf = $settings.$key
+    $prop = $settings.PSObject.Properties[$key]
+    if ($null -eq $prop) { continue }
+    $leaf = $prop.Value
     if ($leaf -isnot [string] -or $leaf -notmatch '^[^\\/:*?"<>|\x00-\x1f]+$' -or $leaf -match '[. ]$') {
       throw "Expected a single directory name for $key in the scenery profile."
     }
     $path = Get-OrdinaryPath (Join-Path $external $leaf) $true
-    '"-D' + $key + '.textures=' + $path + '"'
+    $argsOut.Add('"-D' + $key + '.textures=' + $path + '"')
   }
   if ($settings.modules) {
     $ids = @()
@@ -78,10 +81,14 @@ function Get-SceneryArguments([string]$Folder, [string]$ProfileState, [string[]]
         }
       }
       $ids += $id
-      '"-Dscenery.module.' + $id + '=' + $file + '"'
+      $argsOut.Add('"-Dscenery.module.' + $id + '=' + $file + '"')
     }
-    '"-Dscenery.managed=' + ($ids -join ',') + '"'
+    $argsOut.Add('"-Dscenery.managed=' + ($ids -join ',') + '"')
   }
+  if ($argsOut.Count -eq 0) {
+    throw 'Scenery profile must specify at least one texture root or module.'
+  }
+  return $argsOut.ToArray()
 }
 
 function Assert-Disjoint([string]$Left, [string]$Right) {
@@ -267,7 +274,7 @@ try {
       $start.Arguments = '@' + $argfile
       if ($SceneryPack) {
         # Use Windows Unicode process arguments for paths. Keep the generated argfile ASCII.
-        $extra = Get-SceneryArguments $SceneryPack $stateRoot @($stateRoot,$sourceRoot,$root,$payloadRoot,$javaRoot) $Native.IsPresent
+        $extra = @(Get-SceneryArguments $SceneryPack $stateRoot @($stateRoot,$sourceRoot,$root,$payloadRoot,$javaRoot) $Native.IsPresent)
         $start.Arguments = ($extra -join ' ') + ' ' + $start.Arguments
       }
       $process = [Diagnostics.Process]::Start($start)

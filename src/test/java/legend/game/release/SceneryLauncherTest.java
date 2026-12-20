@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @EnabledOnOs(OS.WINDOWS)
 class SceneryLauncherTest {
   @ParameterizedTest
-  @ValueSource(strings = {"omitted", "valid", "missing", "junction", "native", "managed", "traversal", "overlap", "duplicate", "hash-match", "hash-mismatch", "hash-malformed"})
+  @ValueSource(strings = {"omitted", "valid", "missing", "junction", "native", "managed", "traversal", "overlap", "duplicate", "hash-match", "hash-mismatch", "hash-malformed", "disc1-only", "modules-only"})
   void launchArguments(final String scenario, @TempDir final Path fixture) throws Exception {
     final Process process = new ProcessBuilder("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
       "-File", "tools/release/tests/Test-SceneryLauncher.ps1", scenario, fixture.toString())

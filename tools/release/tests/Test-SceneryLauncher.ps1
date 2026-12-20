@@ -5,7 +5,14 @@ $external = Join-Path $Fixture 'external root'
 $state = Join-Path $Fixture 'state'
 foreach ($folder in $external,$state) { [void][IO.Directory]::CreateDirectory($folder) }
 foreach ($leaf in 'one','other','third') { [void][IO.Directory]::CreateDirectory((Join-Path $external $leaf)) }
-'{"disc1":"one","later":"other","arena":"third"}' | Set-Content (Join-Path $state 'scenery.json') -Encoding UTF8
+if ($Case -eq 'disc1-only') {
+  '{"disc1":"one"}' | Set-Content (Join-Path $state 'scenery.json') -Encoding UTF8
+} elseif ($Case -eq 'modules-only') {
+  [IO.File]::WriteAllBytes((Join-Path $external 'one/sample.jar'),[byte[]]@())
+  '{"modules":[{"id":"sample","file":"one/sample.jar"}]}' | Set-Content (Join-Path $state 'scenery.json') -Encoding UTF8
+} else {
+  '{"disc1":"one","later":"other","arena":"third"}' | Set-Content (Join-Path $state 'scenery.json') -Encoding UTF8
+}
 if ($Case -in 'managed','duplicate','traversal','hash-match','hash-mismatch','hash-malformed') {
   $path = Join-Path $state 'scenery.json'
   $profile = Get-Content $path -Raw | ConvertFrom-Json
@@ -53,13 +60,15 @@ try {
     $start.Arguments = '@' + $argfile
     $failure = $null
     try { . ([scriptblock]::Create($block[0].Extent.Text)) } catch { $failure = $_ }
-    if ($Case -in 'valid','omitted','managed','hash-match') {
+    if ($Case -in 'valid','omitted','managed','hash-match','disc1-only','modules-only') {
       if ($failure) { throw $failure }
       $expected = '@baseline.args'
-      if ($Case -in 'managed','hash-match') {
+      if ($Case -in 'managed','hash-match','modules-only') {
         $expected = ('"-Dscenery.module.sample={0}\one\sample.jar" "-Dscenery.managed=sample" ' -f $external) + $expected
       }
-      if ($Case -ne 'omitted') {
+      if ($Case -eq 'disc1-only') {
+        $expected = ('"-Ddisc1.textures={0}\one" ' -f $external) + $expected
+      } elseif ($Case -notin 'omitted','modules-only') {
         $expected = ('"-Ddisc1.textures={0}\one" "-Dlater.textures={0}\other" "-Darena.textures={0}\third" ' -f $external) + $expected
       }
       if ($start.Arguments -cne $expected) { throw "Unexpected launch arguments for $name" }
