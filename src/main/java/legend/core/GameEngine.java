@@ -84,6 +84,7 @@ public final class GameEngine {
   private GameEngine() { }
 
   private static final Logger LOGGER = LogManager.getFormatterLogger(GameEngine.class);
+  private static final SceneryMods SCENERY = SceneryMods.fromLauncher();
 
   public static final boolean IS_WINDOWS = System.getProperty("os.name").startsWith("Windows");
 
@@ -249,7 +250,9 @@ public final class GameEngine {
     thread.start();
 
     // Find and load all mods so their global config can be shown in the title screen options menu
-    MOD_ACCESS.findMods(Path.of("./mods"), Version.VERSION);
+    final Path discovery = SCENERY.discoveryRoot(Path.of("./mods"));
+    MOD_ACCESS.findMods(discovery, Version.VERSION);
+    SCENERY.verify(discovery, MODS::getModsByPath);
     bootMods(MODS.getAllModIds());
 
     ConfigStorage.loadConfig(CONFIG, ConfigStorageLocation.GLOBAL, Path.of("config.dcnf"));
@@ -310,6 +313,11 @@ public final class GameEngine {
     LANG_ACCESS.addLangOverrides(lang);
   }
 
+  /** Return only the mods whose selection belongs to the campaign. */
+  public static Set<String> campaignMods(final Set<String> ids) {
+    return SCENERY.campaign(ids);
+  }
+
   /** Returns missing mod IDs, if any */
   public static Set<String> bootMods(final Set<String> modIds) {
     LOGGER.info("Booting mods...");
@@ -318,9 +326,10 @@ public final class GameEngine {
     EVENT_ACCESS.reset();
     REGISTRY_ACCESS.reset();
 
-    LOGGER.info("Loading mods %s...", modIds);
+    final Set<String> selected = SCENERY.launch(modIds);
+    LOGGER.info("Loading mods %s...", selected);
 
-    final Set<String> missingMods = MOD_ACCESS.loadMods(modIds);
+    final Set<String> missingMods = MOD_ACCESS.loadMods(selected);
 
     // Initialize event bus and find all event handlers
     EVENT_ACCESS.initialize(MODS);

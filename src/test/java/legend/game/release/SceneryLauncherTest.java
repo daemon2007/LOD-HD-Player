@@ -14,14 +14,14 @@ import static org.junit.jupiter.api.Assertions.*;
 @EnabledOnOs(OS.WINDOWS)
 class SceneryLauncherTest {
   @ParameterizedTest
-  @ValueSource(strings = {"omitted", "valid", "missing", "junction", "native"})
+  @ValueSource(strings = {"omitted", "valid", "missing", "junction", "native", "managed", "traversal", "overlap", "duplicate"})
   void launchArguments(final String scenario, @TempDir final Path fixture) throws Exception {
     final Process process = new ProcessBuilder("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
       "-File", "tools/release/tests/Test-SceneryLauncher.ps1", scenario, fixture.toString())
       .redirectErrorStream(true).start();
     try {
       assertTrue(process.waitFor(45, TimeUnit.SECONDS));
-      assertEquals(0, process.exitValue(), () -> new String(process.inputReader().lines().collect(java.util.stream.Collectors.joining("\n"))));
+      assertEquals(0, process.exitValue(), () -> String.join("\n", process.inputReader().lines().toList()));
     } finally {
       process.destroyForcibly();
     }

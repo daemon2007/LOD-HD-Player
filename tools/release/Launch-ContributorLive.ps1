@@ -60,6 +60,26 @@ function Get-SceneryArguments([string]$Folder, [string]$ProfileState, [string[]]
     $path = Get-OrdinaryPath (Join-Path $external $leaf) $true
     '"-D' + $key + '.textures=' + $path + '"'
   }
+  if ($settings.modules) {
+    $ids = @()
+    foreach ($module in $settings.modules) {
+      $id = $module.id
+      $relative = $module.file
+      if ($id -isnot [string] -or $id -cnotmatch '\A[a-z][a-z0-9_]*\z' -or $ids -contains $id) {
+        throw 'Expected unique lowercase scenery module IDs.'
+      }
+      if ($relative -isnot [string] -or $relative -notmatch '\A[^\\/:*?"<>|\x00-\x1f]+[\\/][^\\/:*?"<>|\x00-\x1f]+\.jar\z') {
+        throw 'Select an individual module within an external scenery subdirectory.'
+      }
+      $file = Get-OrdinaryPath (Join-Path $external $relative) $false
+      if (!$file.StartsWith($external.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'The selected module is outside the scenery root.'
+      }
+      $ids += $id
+      '"-Dscenery.module.' + $id + '=' + $file + '"'
+    }
+    '"-Dscenery.managed=' + ($ids -join ',') + '"'
+  }
 }
 
 function Assert-Disjoint([string]$Left, [string]$Right) {

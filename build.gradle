@@ -1177,6 +1177,7 @@ tasks.register('releaseInfrastructureTest', Test) {
   useJUnitPlatform()
   include '**/ReleaseInfrastructureTest.class'
   include '**/SceneryLauncherTest.class'
+  include '**/SceneryModsTest.class'
   include '**/UserAnimationCorrectionsTest.class'
   include '**/ImportedFieldPackageTest.class'
   include '**/ImportedPartyFieldDrawTest.class'

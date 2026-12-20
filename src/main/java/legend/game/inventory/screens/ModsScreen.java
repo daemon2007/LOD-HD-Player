@@ -1,5 +1,6 @@
 package legend.game.inventory.screens;
 
+import legend.core.GameEngine;
 import legend.core.lang.I18nText;
 import legend.core.lang.RawText;
 import legend.core.lang.TextComponent;
@@ -36,7 +37,7 @@ public class ModsScreen extends VerticalLayoutScreen {
     this.addControl(new Background());
 
     // Sort mods by their translated names
-    final List<String> modIds = MODS.getAllModIds().stream().sorted(Comparator.comparing(o -> I18n.translate(o + ".name"))).toList();
+    final List<String> modIds = GameEngine.campaignMods(MODS.getAllModIds()).stream().sorted(Comparator.comparing(o -> I18n.translate(o + ".name"))).toList();
 
     for(final String modId : modIds) {
       if(!MODS.getRequiredModIds().contains(modId)) {
