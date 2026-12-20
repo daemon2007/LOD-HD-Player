@@ -19,7 +19,7 @@ public final class NpcClipClassifier {
   /** Distances are in native units, angles in degrees, and Z correlation in [-1, 1]. */
   public record Metrics(int keyCount, boolean valid, boolean upright, double height, double leftFootTravel,
                         double rightFootTravel, double leftFootZSpan, double rightFootZSpan, double footZCorrelation,
-                        double endpointFootDistance, double maxInteriorFootStep, double endpointRotationDeg,
+                        double endpointFootDistance, double maxInteriorFootStep, double endpointRotationDeg, double maxInteriorRotationDeg,
                         double maxUpperRotationDeg) { }
 
   public record Analysis(ClipClass clipClass, Metrics metrics) { }
@@ -50,7 +50,7 @@ public final class NpcClipClassifier {
     final var left = new FootMotion();
     final var right = new FootMotion();
     boolean upright = true;
-    double heightSum = 0, maxUpperRotation = 0;
+    double heightSum = 0, maxUpperRotation = 0, maxInteriorRotation = 0;
     double leftMean = 0, rightMean = 0, leftVariance = 0, rightVariance = 0, covariance = 0;
     for(int i = 0; i < keys.length; i++) {
       final Keyframe0c[] pose = keys[i];
@@ -58,6 +58,7 @@ public final class NpcClipClassifier {
       for(final int part : parts) {
         if(pose[part] == null || !pose[part].translate_06.isFinite() || !pose[part].quat.isFinite()
           || !(normSquared(pose[part].quat) > 0)) return invalid(keys.length);
+        if(i > 0) maxInteriorRotation = Math.max(maxInteriorRotation, angle(keys[i - 1][part].quat, pose[part].quat));
       }
       final var hips = pose[hipsPart].translate_06;
       final var neck = pose[neckPart].translate_06;
@@ -96,7 +97,7 @@ public final class NpcClipClassifier {
     final Metrics metrics = new Metrics(keys.length, true, upright, height, left.min.distance(left.max),
       right.min.distance(right.max), left.max.z - left.min.z, right.max.z - right.min.z, correlation,
       Math.max(left.first.distance(left.last), right.first.distance(right.last)), Math.max(left.maxStep, right.maxStep),
-      endpointRotation, maxUpperRotation);
+      endpointRotation, maxInteriorRotation, maxUpperRotation);
     return new Analysis(decide(metrics), metrics);
   }
 
@@ -107,13 +108,13 @@ public final class NpcClipClassifier {
     }
     // Native loops may omit a duplicated end key. The seam must be comparable to an interior step.
     if(m.keyCount >= 4 && m.leftFootZSpan >= 0.10 * m.height && m.rightFootZSpan >= 0.10 * m.height
-      && m.footZCorrelation <= -0.65 && m.endpointFootDistance <= Math.min(0.15 * m.height, 1.25 * m.maxInteriorFootStep)
-      && m.endpointRotationDeg <= 45) return ClipClass.LOCOMOTION_CYCLE;
+      && m.footZCorrelation <= -0.65 && m.endpointFootDistance <= Math.min(0.45 * m.height, 1.25 * m.maxInteriorFootStep)
+      && m.endpointRotationDeg <= Math.min(95, Math.max(45, 1.25 * m.maxInteriorRotationDeg))) return ClipClass.LOCOMOTION_CYCLE;
     return ClipClass.GESTURE_OR_STORY;
   }
 
   private static Analysis invalid(final int count) {
-    return new Analysis(ClipClass.GESTURE_OR_STORY, new Metrics(count, false, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0));
+    return new Analysis(ClipClass.GESTURE_OR_STORY, new Metrics(count, false, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0));
   }
 
   private static double distance(final Vector3fc a, final Vector3fc b) {

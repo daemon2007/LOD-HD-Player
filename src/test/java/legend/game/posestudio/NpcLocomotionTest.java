@@ -201,6 +201,21 @@ class NpcLocomotionTest {
     assertFalse(invalid.metrics().valid());
   }
 
+  @Test void coarseNativeRunAcceptsAnOmittedClosureKeyButRejectsLungesAndHops() {
+    final var run = motion(8, 14, 80, false, false, false);
+    final var analysis = NpcClipClassifier.analyze(PROFILE, run);
+    final var m = analysis.metrics();
+    assertEquals(LOCOMOTION_CYCLE, analysis.clipClass(), m.toString());
+    assertEquals(8, m.keyCount());
+    assertTrue(m.endpointFootDistance() > .15 * m.height());
+    assertTrue(m.endpointRotationDeg() > 45);
+    assertTrue(m.endpointFootDistance() <= 1.25 * m.maxInteriorFootStep());
+    run[7][DRIVERS.get("LeftArm")].quat.rotationX((float)Math.PI);
+    assertEquals(GESTURE_OR_STORY, NpcClipClassifier.classify(PROFILE, run));
+    assertEquals(GESTURE_OR_STORY, NpcClipClassifier.classify(PROFILE, motion(8, 14, 10, false, true, false)));
+    assertEquals(GESTURE_OR_STORY, NpcClipClassifier.classify(PROFILE, motion(8, 14, 10, false, false, true)));
+  }
+
   private static Vector3f sole(final NpcLocomotionPack pack, final NpcLocomotionPack.ClipId clip,
                                final float phi, final float leg, final String foot) {
     final var out = new NpcLocomotionPack.PoseOut();
@@ -219,7 +234,11 @@ class NpcLocomotionTest {
 
   private static Keyframe0c[][] motion(final double stride, final double gesture, final boolean seated,
                                       final boolean lunge, final boolean inPhase) {
-    final int count = 12;
+    return motion(12, stride, gesture, seated, lunge, inPhase);
+  }
+
+  private static Keyframe0c[][] motion(final int count, final double stride, final double gesture,
+                                      final boolean seated, final boolean lunge, final boolean inPhase) {
     final var keys = new Keyframe0c[count][DRIVERS.size()];
     for(int i = 0; i < count; i++) {
       final double phase = i * Math.TAU / count;

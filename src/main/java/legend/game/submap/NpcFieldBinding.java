@@ -14,6 +14,7 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
 
 import static legend.game.posestudio.StudioCharacterMapper.*;
@@ -25,12 +26,21 @@ final class NpcFieldBinding {
   final StudioCharacterMapper.Mapping mapping;
   final float[] vertices;
   final int[] adjacency;
+  final int[] leftSoleVertices, rightSoleVertices;
 
   NpcFieldBinding(final NpcRegistry.RenderPayload payload) throws IOException {
-    this.profile = payload.profile();
+    this(payload.profile(), decode(payload));
+  }
+
+  private static StudioCharacterGlb.Model decode(final NpcRegistry.RenderPayload payload) throws IOException {
     final var result = StudioCharacterGlb.read(payload.sourceGlb(), "source.glb");
     if(!result.ok()) throw new IOException("Invalid NPC GLB: " + result.errors());
-    this.mesh = result.model;
+    return result.model;
+  }
+
+  NpcFieldBinding(final NpcAnalysisProfile profile, final StudioCharacterGlb.Model mesh) throws IOException {
+    this.profile = profile;
+    this.mesh = mesh;
     this.mesh.sourceBytes = null;
     this.mapping = StudioCharacterMapper.map(this.mesh);
     if(!this.mapping.accepted() || this.mesh.jointCount != this.profile.jointDrivers().size()
@@ -59,6 +69,32 @@ final class NpcFieldBinding {
     for(int i = 0; i < this.mesh.indices.length; i++) {
       this.adjacency[2 * i] = this.adjacency[2 * i + 1] = this.mesh.indices[i];
     }
+    this.leftSoleVertices = this.soleVertices(LEFT_FOOT);
+    this.rightSoleVertices = this.soleVertices(RIGHT_FOOT);
+  }
+
+  private int[] soleVertices(final int foot) {
+    final var patch = new ArrayList<Integer>();
+    final int[] lowest = {-1, -1, -1};
+    final float limit = this.mesh.boundsMin[1] + .02f * (this.mesh.boundsMax[1] - this.mesh.boundsMin[1]);
+    for(int i = 0; i < this.mesh.vertexCount; i++) {
+      float weight = 0;
+      for(int k = i * 4; k < i * 4 + 4; k++) {
+        if(this.mapping.role[this.mesh.joints[k]] == foot) weight += this.mesh.weights[k];
+      }
+      if(weight < .5f) continue;
+      final float y = this.mesh.positions[i * 3 + 1];
+      if(weight >= .8f && y <= limit) patch.add(i);
+      for(int k = 0; k < lowest.length; k++) {
+        if(lowest[k] < 0 || y < this.mesh.positions[lowest[k] * 3 + 1]) {
+          System.arraycopy(lowest, k, lowest, k + 1, lowest.length - k - 1);
+          lowest[k] = i;
+          break;
+        }
+      }
+    }
+    return patch.size() >= 3 ? patch.stream().mapToInt(Integer::intValue).toArray()
+      : Arrays.stream(lowest).filter(i -> i >= 0).toArray();
   }
 
   private int part(final int role) { return this.profile.drivers().get(ROLES[role]); }
@@ -86,11 +122,11 @@ final class NpcFieldBinding {
     return new Vector3f((float)point[0], (float)point[1], (float)point[2]);
   }
 
-  private Vector3f anchor(final int role) {
+  Vector3f anchor(final int role) {
     return vector(this.mesh.pivots[this.mapping.anchors[role]]);
   }
 
-  private static Matrix3f axes(final Vector3f left, final Vector3f up) throws IOException {
+  static Matrix3f axes(final Vector3f left, final Vector3f up) throws IOException {
     final var forward = new Vector3f(left).cross(up).normalize();
     up.normalize();
     final var basis = new Matrix3f(up.cross(forward, new Vector3f()), up, forward);
@@ -104,19 +140,25 @@ final class NpcFieldBinding {
     return new Matrix3f().rotation(new Quaternionf().rotationTo(source, target)).mul(body);
   }
 
-  FieldPartyRigSkin bind(final Model124 model, final TmdAnimationFile clip) throws Exception {
+  record ActorBind(FieldPartyRigSkin skin, float floor, float height, Vector3f hips, Vector3f target, Matrix3f nativeBody) { }
+
+  ActorBind bindActor(final Model124 model, final TmdAnimationFile clip) throws Exception {
     if(!this.profile.modelSha().equals(model.nativeModelSha256) || model.modelParts_00.length != this.profile.partCount()
       || !this.profile.layoutSha().equals(HdBattleFiles.fingerprint(model))
       || !this.profile.referenceClipSha().equals(clip.sourceHash()) || clip.modelPartCount_0c != this.profile.partCount()
       || this.profile.referenceKey() >= clip.partTransforms_10.length) throw new IOException("NPC reference mismatch");
-    final var pose = clip.partTransforms_10[this.profile.referenceKey()];
+    return this.bindReference(model, clip.partTransforms_10[this.profile.referenceKey()]);
+  }
+
+  ActorBind bindReference(final Model124 model, final Keyframe0c[] pose) throws IOException {
     final var hips = pose[this.part(HIPS)].translate_06;
     final var up = new Vector3f(pose[this.part(NECK)].translate_06).sub(hips);
     final var left = new Vector3f(pose[this.part(LEFT_ARM)].translate_06).sub(pose[this.part(RIGHT_ARM)].translate_06);
     if(up.y >= 0 || pose[this.part(LEFT_FOOT)].translate_06.y <= hips.y
       || pose[this.part(RIGHT_FOOT)].translate_06.y <= hips.y) throw new IOException("NPC needs an upright reference");
     final var rest = this.mapping.restPose;
-    final var body = axes(left, up).mul(axes(vector(rest.lateral), vector(rest.up)).transpose());
+    final var nativeBody = axes(left, up);
+    final var body = new Matrix3f(nativeBody).mul(axes(vector(rest.lateral), vector(rest.up)).transpose());
     final var alignment = new Matrix3f[ROLES.length];
     Arrays.fill(alignment, body);
     for(final int[] chain : new int[][]{{LEFT_ARM, LEFT_FOREARM, LEFT_HAND}, {RIGHT_ARM, RIGHT_FOREARM, RIGHT_HAND},
@@ -143,6 +185,7 @@ final class NpcFieldBinding {
     final float scale = (floor - top) / (this.mesh.boundsMax[1] - this.mesh.boundsMin[1]);
     final var target = new Vector3f(hips);
     target.y = floor - scale * (this.anchor(HIPS).y - this.mesh.boundsMin[1]);
-    return new FieldPartyRigSkin(this.vertices, this.mesh, this.mapping, this.profile, bases, scale, hips, target);
+    return new ActorBind(new FieldPartyRigSkin(this.vertices, this.mesh, this.mapping, this.profile, bases, scale, hips, target),
+      floor, floor - top, hips, target, nativeBody);
   }
 }
