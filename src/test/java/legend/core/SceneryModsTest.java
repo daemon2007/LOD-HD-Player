@@ -57,16 +57,68 @@ class SceneryModsTest {
     Files.writeString(ordinary.resolve("user.jar"), "unchanged");
     final Path extra = Files.writeString(root.resolve("example.jar"), "external");
     final var managed = new SceneryMods(Map.of("extra", extra));
-    final Path isolated = managed.discoveryRoot(ordinary);
-    assertEquals("external", Files.readString(isolated.resolve("example.jar")));
-    assertEquals("unchanged", Files.readString(isolated.resolve("user.jar")));
-    assertFalse(Files.exists(ordinary.resolve("example.jar")));
-    assertEquals(ordinary, this.plain.discoveryRoot(ordinary));
-    assertThrows(IOException.class, () -> managed.verify(isolated, url -> Set.of("other")));
-    assertThrows(IOException.class, () -> managed.verify(isolated, url -> Set.of("extra", "other")));
-    managed.verify(isolated, url -> Set.of("extra"));
-    Files.writeString(ordinary.resolve("example.jar"), "user");
-    assertThrows(IOException.class, () -> managed.discoveryRoot(ordinary));
-    assertEquals("user", Files.readString(ordinary.resolve("example.jar")));
+    try {
+      final Path isolated = managed.discoveryRoot(ordinary);
+      assertEquals("external", Files.readString(isolated.resolve("example.jar")));
+      assertEquals("unchanged", Files.readString(isolated.resolve("user.jar")));
+      assertFalse(Files.exists(ordinary.resolve("example.jar")));
+      assertEquals(ordinary, this.plain.discoveryRoot(ordinary));
+      assertThrows(IOException.class, () -> managed.verify(isolated, url -> Set.of("other")));
+      assertThrows(IOException.class, () -> managed.verify(isolated, url -> Set.of("extra", "other")));
+      managed.verify(isolated, url -> Set.of("extra"));
+      Files.writeString(ordinary.resolve("example.jar"), "user");
+      assertThrows(IOException.class, () -> managed.discoveryRoot(ordinary));
+      assertEquals("user", Files.readString(ordinary.resolve("example.jar")));
+    } finally {
+      managed.releaseStageLock();
+    }
+  }
+
+  @Test void staleStagingCleanup(@TempDir final Path root) throws IOException {
+    final Path ordinary = Files.createDirectory(root.resolve("ordinary"));
+    Files.writeString(ordinary.resolve("user.jar"), "unchanged");
+    final Path tempRoot = Files.createDirectory(root.resolve("temp"));
+    final Path extra = Files.writeString(root.resolve("example.jar"), "external");
+
+    final Path stale = Files.createDirectory(tempRoot.resolve("scenery-leftover"));
+    Files.writeString(stale.resolve(SceneryMods.STAGE_MARKER), "scenery-staging-v1\n");
+    Files.writeString(stale.resolve("old.jar"), "stale");
+
+    final Path unrelatedPrefix = Files.createDirectory(tempRoot.resolve("scenery-unrelated"));
+    Files.writeString(unrelatedPrefix.resolve("keep.txt"), "keep");
+
+    final Path otherFolder = Files.createDirectory(tempRoot.resolve("other-folder"));
+    Files.writeString(otherFolder.resolve("keep.txt"), "keep");
+
+    assertEquals(ordinary, this.plain.discoveryRoot(ordinary, tempRoot));
+    assertTrue(Files.exists(stale));
+    assertTrue(Files.exists(unrelatedPrefix.resolve("keep.txt")));
+    assertTrue(Files.exists(otherFolder.resolve("keep.txt")));
+
+    final var managed1 = new SceneryMods(Map.of("extra", extra));
+    final var managed2 = new SceneryMods(Map.of("extra", extra));
+    final var managed3 = new SceneryMods(Map.of("extra", extra));
+    try {
+      final Path active1 = managed1.discoveryRoot(ordinary, tempRoot);
+      assertFalse(Files.exists(stale));
+      assertTrue(Files.exists(unrelatedPrefix.resolve("keep.txt")));
+      assertTrue(Files.exists(otherFolder.resolve("keep.txt")));
+      assertTrue(Files.isRegularFile(active1.resolve(SceneryMods.STAGE_MARKER)));
+      assertTrue(Files.exists(active1.resolve("example.jar")));
+
+      final Path active2 = managed2.discoveryRoot(ordinary, tempRoot);
+      assertTrue(Files.exists(active1));
+      assertTrue(Files.exists(active2.resolve("example.jar")));
+
+      managed1.releaseStageLock();
+      final Path active3 = managed3.discoveryRoot(ordinary, tempRoot);
+      assertFalse(Files.exists(active1));
+      assertTrue(Files.exists(active2));
+      assertTrue(Files.exists(active3.resolve("example.jar")));
+    } finally {
+      managed1.releaseStageLock();
+      managed2.releaseStageLock();
+      managed3.releaseStageLock();
+    }
   }
 }

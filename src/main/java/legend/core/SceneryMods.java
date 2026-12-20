@@ -1,8 +1,15 @@
 package legend.core;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
@@ -11,7 +18,12 @@ import java.util.function.Function;
 
 /** Session-only providers. Never write into the user's mod directory or campaign preferences. */
 final class SceneryMods {
+  static final String STAGE_MARKER = ".scenery-staging";
+  private static final byte[] STAGE_MARKER_BYTES = "scenery-staging-v1\n".getBytes(StandardCharsets.UTF_8);
+
   private final Map<String, Path> sources;
+  private FileChannel stageChannel;
+  private FileLock stageLock;
 
   SceneryMods(final Map<String, Path> sources) {
     this.sources = Map.copyOf(sources);
@@ -34,22 +46,128 @@ final class SceneryMods {
   // The mod loader clears its registry on every findMods call. Give it a single per-process
   // directory, leaving the ordinary directory untouched even on an interrupted launch.
   Path discoveryRoot(final Path ordinary) throws IOException {
+    final Path root = this.discoveryRoot(ordinary, Path.of(System.getProperty("java.io.tmpdir")));
+    if(!this.sources.isEmpty()) {
+      Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+        this.releaseStageLock();
+        deleteStagingDir(root);
+      }, "scenery-staging-cleanup"));
+    }
+    return root;
+  }
+
+  Path discoveryRoot(final Path ordinary, final Path tempRoot) throws IOException {
     if(this.sources.isEmpty()) {
       return ordinary;
     }
-    final Path root = Files.createTempDirectory("scenery-");
+    final Path base = tempRoot.toAbsolutePath().normalize();
+    cleanStale(base);
+    final Path root = Files.createTempDirectory(base, "scenery-");
     root.toFile().deleteOnExit();
-    if(Files.exists(ordinary)) {
-      try(var files = Files.newDirectoryStream(ordinary, "*.jar")) {
-        for(final Path file : files) {
-          copy(file, root);
+    try {
+      this.releaseStageLock();
+      final Path marker = root.resolve(STAGE_MARKER);
+      marker.toFile().deleteOnExit();
+      final FileChannel channel = FileChannel.open(marker, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+      try {
+        final ByteBuffer buf = ByteBuffer.wrap(STAGE_MARKER_BYTES);
+        while(buf.hasRemaining()) {
+          channel.write(buf);
+        }
+        channel.force(false);
+        this.stageLock = channel.tryLock();
+        this.stageChannel = channel;
+      } catch(final Throwable t) {
+        try {
+          channel.close();
+        } catch(final IOException suppressed) {
+          t.addSuppressed(suppressed);
+        }
+        throw t;
+      }
+      if(Files.exists(ordinary)) {
+        try(var files = Files.newDirectoryStream(ordinary, "*.jar")) {
+          for(final Path file : files) {
+            copy(file, root);
+          }
         }
       }
+      for(final Path source : this.sources.values()) {
+        copy(source, root);
+      }
+      return root;
+    } catch(final Throwable t) {
+      this.releaseStageLock();
+      deleteStagingDir(root);
+      throw t;
     }
-    for(final Path source : this.sources.values()) {
-      copy(source, root);
+  }
+
+  void releaseStageLock() {
+    final FileLock lock = this.stageLock;
+    final FileChannel channel = this.stageChannel;
+    this.stageLock = null;
+    this.stageChannel = null;
+    if(lock != null) {
+      try {
+        lock.release();
+      } catch(final IOException ignored) {
+      }
     }
-    return root;
+    if(channel != null) {
+      try {
+        channel.close();
+      } catch(final IOException ignored) {
+      }
+    }
+  }
+
+  private static void cleanStale(final Path base) {
+    if(!Files.isDirectory(base, LinkOption.NOFOLLOW_LINKS)) {
+      return;
+    }
+    try(var entries = Files.newDirectoryStream(base, "scenery-*")) {
+      for(final Path dir : entries) {
+        try {
+          if(!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) {
+            continue;
+          }
+          if(!base.equals(dir.toAbsolutePath().normalize().getParent())) {
+            continue;
+          }
+          final Path marker = dir.resolve(STAGE_MARKER);
+          if(!Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS)) {
+            continue;
+          }
+          try(FileChannel ch = FileChannel.open(marker, StandardOpenOption.WRITE);
+              FileLock lock = ch.tryLock()) {
+            if(lock == null) {
+              continue;
+            }
+          }
+          deleteStagingDir(dir);
+        } catch(final IOException | OverlappingFileLockException ignored) {
+        }
+      }
+    } catch(final IOException ignored) {
+    }
+  }
+
+  private static void deleteStagingDir(final Path dir) {
+    try {
+      if(!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) {
+        return;
+      }
+      try(var children = Files.newDirectoryStream(dir)) {
+        for(final Path child : children) {
+          if(Files.isRegularFile(child, LinkOption.NOFOLLOW_LINKS)) {
+            Files.deleteIfExists(child);
+          }
+        }
+      }
+      Files.deleteIfExists(dir);
+    } catch(final IOException ignored) {
+    }
   }
 
   private static void copy(final Path source, final Path root) throws IOException {
