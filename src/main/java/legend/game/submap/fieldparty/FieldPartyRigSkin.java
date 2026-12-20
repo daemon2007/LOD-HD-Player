@@ -5,7 +5,9 @@ import legend.core.gte.MV;
 import legend.game.combat.hd.BattleCalibrationFingerprint;
 import legend.game.types.Model124;
 import org.joml.Matrix3f;
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
+import org.joml.Vector3fc;
 import java.nio.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
@@ -304,11 +306,52 @@ public final class FieldPartyRigSkin {
     }
   }
   public void apply(Model124 model,float[] output){
+    this.apply(model, output, null);
+  }
+
+  /** Draw-only NPC override. The ordinary apply path never creates or applies one. */
+  public record NpcPose(Matrix3f[] mappings, Vector3fc hips, float alpha, float floorY, int[] leftPlant, int[] rightPlant) { }
+
+  public void applyNpc(final Model124 model, final float[] output, final NpcPose pose) {
+    this.apply(model, output, pose.alpha() == 0 ? null : pose);
+  }
+
+  /** FK and the same linear blend weights as apply(), without posing unrelated vertices. */
+  public Vector3f soleCentroid(final Matrix3f[] rotations, final int[] patch, final Vector3fc hips) {
+    return this.measureSole(rotations, patch, hips, false);
+  }
+
+  public float soleMaxY(final Matrix3f[] rotations, final int[] patch, final Vector3fc hips) {
+    return this.measureSole(rotations, patch, hips, true).y;
+  }
+
+  private Vector3f measureSole(final Matrix3f[] rotations, final int[] patch, final Vector3fc hips, final boolean lowest) {
+    final var jointsRelative = this.chainPositions(rotations);
+    final var result = new Vector3f();
+    final var rest = new Vector3f();
+    final var offset = new Vector3f();
+    final var posed = lowest ? new Vector3f() : result;
+    float maxY = Float.NEGATIVE_INFINITY;
+    for(final int vertex : patch) {
+      if(lowest) posed.zero();
+      rest.set(source[vertex * 16], source[vertex * 16 + 1], source[vertex * 16 + 2]);
+      for(int k = vertex * 4; k < vertex * 4 + 4; k++) {
+        if(weights[k] == 0) continue;
+        final int j = influences[k];
+        rotations[j].transform(rest.sub(pivots[j], offset)).mul(scale).add(jointsRelative[j]);
+        posed.fma(weights[k], offset);
+      }
+      if(lowest) maxY = Math.max(maxY, posed.y);
+    }
+    return lowest ? result.set(0, maxY + hips.y(), 0) : result.div(patch.length).add(hips);
+  }
+
+  private void apply(final Model124 model, final float[] output, final NpcPose npc) {
     int parts=model.modelParts_00.length;
     boolean knownLayout=nativeParts==0?(parts==15||parts==16||parts==17||parts==18||parts==22||parts==23||parts==25||parts==27||parts==28||parts==29):parts==nativeParts;
     if(!knownLayout||output.length!=source.length)throw new IllegalArgumentException("Wrong native layout/output");
-    solvePose(model,null);
-    if(reach!=null){var extra=reach.solve(this,model);if(extra!=null)solvePose(model,extra);}
+    solvePose(model,null,npc);
+    if(reach!=null){var extra=reach.solve(this,model);if(extra!=null)solvePose(model,extra,npc);}
     if(dualQuaternion!=null){dualQuaternion.prepare(affines,scale);dualQuaternion.apply(source,influences,weights,scale,output);return;}
     float posedMaxY=Float.NEGATIVE_INFINITY;
     for(int i=0;i<count;i++){
@@ -324,6 +367,18 @@ public final class FieldPartyRigSkin {
       for(int i=0;i<count;i++)output[i*16+1]+=dy;
       for(int j=0;j<joints;j++){affines[j][7]+=dy;positions[j].y+=dy;}
     }
+    if(npc != null && (npc.leftPlant() != null || npc.rightPlant() != null)) {
+      float soleY = Float.NEGATIVE_INFINITY;
+      if(npc.leftPlant() != null) for(final int v : npc.leftPlant()) soleY = Math.max(soleY, output[v * 16 + 1]);
+      if(npc.rightPlant() != null) for(final int v : npc.rightPlant()) soleY = Math.max(soleY, output[v * 16 + 1]);
+      final float dy = npc.alpha() * (npc.floorY() - soleY);
+      if(!Float.isFinite(dy)) throw new IllegalArgumentException("Invalid NPC sole grounding");
+      for(int i = 0; i < count; i++) output[i * 16 + 1] += dy;
+      for(int j = 0; j < joints; j++) {
+        affines[j][7] += dy;
+        positions[j].y += dy;
+      }
+    }
   }
   private String motionFamily,motionWeapon;
   private int motionSlot=-1;
@@ -333,7 +388,7 @@ public final class FieldPartyRigSkin {
   public void setMotionSlot(int slot){motionSlot=slot;}
   /** Where the sword handle belongs in the curled right hand after the latest apply(), or null without usable fingers. */
   public Vector3f swordGrip(){return legend.game.combat.hd.FieldMotionFixes.swordGrip(names,pivots,mappings,positions,scale);}
-  private void solvePose(Model124 model,Matrix3f[] dyn){
+  private void solvePose(Model124 model,Matrix3f[] dyn,NpcPose npc){
     maxBoneLengthError=0;
     if(skinMap!=null)java.util.Arrays.fill(skinMap,null);
     for(int j=0;j<joints;j++)mappings[j].set(model.modelParts_00[drivers[j]].coord2_04.coord).mul(bases[j]);
@@ -366,9 +421,27 @@ public final class FieldPartyRigSkin {
         }
       }
     }
+    if(npc != null) {
+      if(npc.alpha() == 1) {
+        for(int j = 0; j < joints; j++) mappings[j].set(npc.mappings()[j]);
+      } else {
+        final var nativeRotation = new Quaternionf();
+        final var overrideRotation = new Quaternionf();
+        for(int j = 0; j < joints; j++) {
+          nativeRotation.setFromNormalized(mappings[j]).slerp(overrideRotation.setFromNormalized(npc.mappings()[j]), npc.alpha()).normalize();
+          mappings[j].rotation(nativeRotation);
+        }
+      }
+    }
     for(int j:order){
       int parent=parents[j];
-      if(parent<0)positions[j].set(model.modelParts_00[hipsPart].coord2_04.coord.transfer).sub(hipsReference).add(rootTarget);
+      if(parent<0){
+        positions[j].set(model.modelParts_00[hipsPart].coord2_04.coord.transfer).sub(hipsReference).add(rootTarget);
+        if(npc != null) {
+          if(npc.alpha() == 1) positions[j].set(npc.hips());
+          else positions[j].lerp(npc.hips(), npc.alpha());
+        }
+      }
       else {
         var delta=new Vector3f(pivots[j]).sub(pivots[parent]);float expected=delta.length()*scale;
         mappings[parent].transform(delta).mul(scale);positions[j].set(positions[parent]).add(delta);

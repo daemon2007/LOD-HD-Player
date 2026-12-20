@@ -3151,7 +3151,8 @@ public class SMap extends EngineState<SMap> {
 
       //LAB_800e1334
       if(legend.game.npc.UserNpcReplacement.watches(sobj.model_00) && this.submap instanceof final RetailSubmap retail) {
-        retail.npcRenderer.render(retail, sobj, () -> {
+        // One submap clock step is one 30 Hz tick, or half a tick when the field updates at 60 Hz.
+        retail.npcRenderer.render(retail, sobj, this.smapTicks_800c6ae0, vsyncMode_8007a3b8 / 2.0f, SCRIPTS.isPaused(), () -> {
           this.renderSmapModel(sobj.model_00, sobj.texture);
           final int parts = sobj.model_00.modelParts_00.length;
           final long drawMask = parts >= 64 ? -1L : (1L << parts) - 1;
@@ -3175,6 +3176,8 @@ public class SMap extends EngineState<SMap> {
 
       //LAB_800e1390
       this.attachedSobjEffect.tickAttachedSobjEffects(sobj.model_00, sobj.attachedEffectData_1d0, this.unloadSubmapParticles_800c6870, this.screenOffset_800cb568.x, this.screenOffset_800cb568.y);
+    } else if(legend.game.npc.UserNpcReplacement.hasActiveRules() && this.submap instanceof final RetailSubmap retail) {
+      retail.npcRenderer.hidden(sobj);
     }
 
     //LAB_800e139c

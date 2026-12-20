@@ -293,7 +293,7 @@ public final class NpcRegistry {
     }
   }
 
-  private static void ordinary(final Path path, final boolean directory) throws IOException {
+  static void ordinary(final Path path, final boolean directory) throws IOException {
     final var attrs = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
     if(!(directory ? attrs.isDirectory() : attrs.isRegularFile()) || attrs.isOther() || attrs.isSymbolicLink() || !path.equals(path.toRealPath())) {
       throw new IOException("NPC registry requires ordinary unlinked paths: " + path.getFileName());
