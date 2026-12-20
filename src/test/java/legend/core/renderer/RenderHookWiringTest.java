@@ -5,15 +5,17 @@ import com.sun.source.tree.BlockTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.ExpressionStatementTree;
 import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.ForLoopTree;
+import com.sun.source.tree.IfTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.LiteralTree;
 import com.sun.source.tree.MethodInvocationTree;
+import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.JavacTask;
 import com.sun.source.util.TreeScanner;
-import com.sun.source.util.Trees;
 import org.junit.jupiter.api.Test;
 
 import javax.tools.Diagnostic;
@@ -25,9 +27,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -36,12 +39,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RenderHookWiringTest {
   private static final Path SOURCE = Path.of("src", "main", "java").toAbsolutePath();
+  private static final Path RENDERER = SOURCE.resolve("legend/core/renderer/RenderEngine.java");
   private static final Path CONTEXT = SOURCE.resolve("legend/game/combat/trellis/HdRenderContext.java");
-  // Existing native uses may disappear during a port, but the allowances must not grow.
-  private static final Map<Path, Integer> NATIVE_OFFSETS = Map.of(
-    SOURCE.resolve("legend/game/submap/AttachedSobjEffect.java"), 2,
-    SOURCE.resolve("legend/game/submap/RetailSubmap.java"), 1,
-    SOURCE.resolve("legend/game/submap/SMap.java"), 4);
+  private static final Map<Path, AxisUses> NATIVE_OFFSETS = Map.of(
+    Path.of("legend/game/submap/AttachedSobjEffect.java"), new AxisUses(2, 2),
+    Path.of("legend/game/submap/RetailSubmap.java"), new AxisUses(1, 1),
+    Path.of("legend/game/submap/SMap.java"), new AxisUses(4, 4));
+
+  private record AxisUses(int x, int y) {}
 
   @Test
   void legacyScreenCenteringDoesNotSpreadOutsideTheAdapter() throws IOException {
@@ -53,11 +58,9 @@ class RenderHookWiringTest {
         }
       }
     }
-    final List<String> violations = new ArrayList<>();
-    parse(candidates, (unit, trees) -> {
-      final Path path = Path.of(unit.getSourceFile().toUri());
-      final int priorUses = NATIVE_OFFSETS.getOrDefault(path, 0);
-      new TreeScanner<Void, Void>() {
+    final Map<Path, AxisUses> actual = new HashMap<>();
+    parse(candidates, unit -> {
+      final var scanner = new TreeScanner<Void, Void>() {
         private int xUses;
         private int yUses;
 
@@ -66,24 +69,63 @@ class RenderHookWiringTest {
           if(node.getKind() == Tree.Kind.MINUS && unwrap(node.getRightOperand()) instanceof final LiteralTree literal
             && literal.getValue() instanceof final Number pixels) {
             final double value = pixels.doubleValue();
-            final boolean extraX = value == 184 && hasOffset(node.getLeftOperand(), "getScreenOffsetX") && ++this.xUses > priorUses;
-            final boolean extraY = value == 120 && hasOffset(node.getLeftOperand(), "getScreenOffsetY") && ++this.yUses > priorUses;
-            if(extraX || extraY) {
-              final long position = trees.getSourcePositions().getStartPosition(unit, node);
-              violations.add(SOURCE.relativize(path) + ":" + unit.getLineMap().getLineNumber(position));
+            if(value == 184 && hasOffset(node.getLeftOperand(), "getScreenOffsetX")) {
+              this.xUses++;
+            }
+            if(value == 120 && hasOffset(node.getLeftOperand(), "getScreenOffsetY")) {
+              this.yUses++;
             }
           }
           return super.visitBinary(node, unused);
         }
-      }.scan(unit, null);
+      };
+      scanner.scan(unit, null);
+      if(scanner.xUses != 0 || scanner.yUses != 0) {
+        actual.put(SOURCE.relativize(Path.of(unit.getSourceFile().toUri())), new AxisUses(scanner.xUses, scanner.yUses));
+      }
     });
-    assertTrue(violations.isEmpty(), () -> "Use HdRenderContext instead of direct screen centering: " + violations);
+    assertEquals(NATIVE_OFFSETS, actual, "Unexpected native centering counts (X/Y); route new uses through HdRenderContext");
+  }
+
+  @Test
+  void opaquePassCallsDrawOpaqueHook() throws IOException {
+    final List<IfTree> opaquePasses = new ArrayList<>();
+    parse(List.of(RENDERER), unit ->
+      new TreeScanner<Void, Void>() {
+        @Override
+        public Void visitMethod(final MethodTree method, final Void unused) {
+          if(method.getName().contentEquals("renderPool")) {
+            new TreeScanner<Void, Void>() {
+              @Override
+              public Void visitForLoop(final ForLoopTree loop, final Void ignored) {
+                if(loop.getCondition() != null && unwrap(loop.getCondition()).toString().equals("layer < entry.getLayers()")
+                  && loop.getStatement() instanceof final BlockTree body) {
+                  for(final Tree statement : body.getStatements()) {
+                    if(statement instanceof final IfTree gate && unwrap(gate.getCondition()).toString().equals("entry.shouldRender(null, layer)")) {
+                      opaquePasses.add(gate);
+                    }
+                  }
+                }
+                return super.visitForLoop(loop, ignored);
+              }
+            }.scan(method.getBody(), null);
+          }
+          return null;
+        }
+      }.scan(unit, null));
+
+    assertEquals(1, opaquePasses.size(), "Expected one per-layer opaque pass in RenderEngine.renderPool");
+    final var statements = assertInstanceOf(BlockTree.class, opaquePasses.getFirst().getThenStatement()).getStatements();
+    assertEquals(1L, statements.stream()
+      .filter(statement -> statement instanceof final ExpressionStatementTree expression
+        && expression.getExpression().toString().equals("RenderEngineHooks.drawOpaque(entry, layer)"))
+      .count(), "Expected one direct RenderEngineHooks.drawOpaque(entry, layer) call in the opaque pass");
   }
 
   @Test
   void windowDrawStartsMeasurementBeforeWorkAndCommitsItAfterMovement() throws IOException {
     final List<LambdaExpressionTree> callbacks = new ArrayList<>();
-    parse(List.of(SOURCE.resolve("legend/core/renderer/RenderEngine.java")), (unit, trees) ->
+    parse(List.of(RENDERER), unit ->
       new TreeScanner<Void, Void>() {
         @Override
         public Void visitMethodInvocation(final MethodInvocationTree node, final Void unused) {
@@ -121,15 +163,14 @@ class RenderHookWiringTest {
     return false;
   }
 
-  private static void parse(final List<Path> sources, final BiConsumer<CompilationUnitTree, Trees> scan) throws IOException {
+  private static void parse(final List<Path> sources, final Consumer<CompilationUnitTree> scan) throws IOException {
     final var compiler = ToolProvider.getSystemJavaCompiler();
     assertNotNull(compiler, "Source wiring guards require a JDK");
     final var diagnostics = new DiagnosticCollector<JavaFileObject>();
     try(final var files = compiler.getStandardFileManager(diagnostics, null, StandardCharsets.UTF_8)) {
       final var task = (JavacTask)compiler.getTask(null, files, diagnostics, List.of("-proc:none"), null, files.getJavaFileObjectsFromPaths(sources));
-      final var trees = Trees.instance(task);
       for(final CompilationUnitTree unit : task.parse()) {
-        scan.accept(unit, trees);
+        scan.accept(unit);
       }
       assertTrue(diagnostics.getDiagnostics().stream().noneMatch(d -> d.getKind() == Diagnostic.Kind.ERROR),
         () -> "Cannot check renderer wiring: " + diagnostics.getDiagnostics());
