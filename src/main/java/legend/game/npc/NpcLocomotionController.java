@@ -77,11 +77,16 @@ public final class NpcLocomotionController {
       this.alphaTicks = 0;
       return this.updateOutput();
     }
+    final boolean eligible = clipClass == ClipClass.STAND_IDLE || clipClass == ClipClass.LOCOMOTION_CYCLE;
+    if(first) {
+      this.stop();
+      this.alphaTicks = eligible ? 6 : 0;
+      return this.updateOutput();
+    }
     if(frozen || dt <= 0) return this.output;
 
-    final boolean eligible = clipClass == ClipClass.STAND_IDLE || clipClass == ClipClass.LOCOMOTION_CYCLE;
     this.alphaTicks = eligible ? Math.min(6, this.alphaTicks + dt) : Math.max(0, this.alphaTicks - dt);
-    if(first || distance > .60 * this.calibration.actorHeight || dy > .35 * this.calibration.actorHeight) {
+    if(distance > .60 * this.calibration.actorHeight || dy > .35 * this.calibration.actorHeight) {
       this.stop();
       return this.updateOutput();
     }

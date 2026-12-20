@@ -28,6 +28,7 @@ final class NpcLocomotionRig {
   private final Samples to = new Samples(), from = new Samples();
   final NpcLocomotionController.Calibration calibration;
   final float legLength;
+  private final float runBaseOffsetY;
 
   NpcLocomotionRig(final NpcFieldBinding binding, final NpcFieldBinding.ActorBind actor,
                    final NpcLocomotionPack pack) throws IOException {
@@ -68,6 +69,11 @@ final class NpcLocomotionRig {
     }
     this.legLength = actor.skin().scale() * .5f * (this.chainLength(LEFT_UPLEG, LEFT_LEG, LEFT_FOOT)
       + this.chainLength(RIGHT_UPLEG, RIGHT_LEG, RIGHT_FOOT));
+    final var run = pack.clipInfo(RUN);
+    this.runBaseOffsetY = actor.floor() - .5f * (
+      this.takeoffSoleY(run.leftPlantWindows().getFirst(), binding.leftSoleVertices)
+        + this.takeoffSoleY(run.rightPlantWindows().getFirst(), binding.rightSoleVertices));
+    if(!Float.isFinite(this.runBaseOffsetY)) throw new IOException("Invalid NPC run takeoff height");
     this.calibration = new NpcLocomotionController.Calibration(this.legLength, this.stride(WALK), this.stride(RUN), actor.height());
   }
 
@@ -91,12 +97,12 @@ final class NpcLocomotionRig {
     this.to.set(output.pose(), this.pack);
     final float weight = output.gaitWeight();
     if(weight < 1) this.from.set(output.from(), this.pack);
-    this.compose(weight);
+    this.compose(weight, this.runBaseOffsetY);
     return new FieldPartyRigSkin.NpcPose(this.maps, this.hips, output.alpha(), this.actor.floor(),
       output.leftPlanted() ? this.binding.leftSoleVertices : null, output.rightPlanted() ? this.binding.rightSoleVertices : null);
   }
 
-  private void compose(final float weight) {
+  private void compose(final float weight, final float runOffset) {
     for(final int j : this.order) {
       final int parent = this.actor.skin().parentOf(j);
       final Quaternionf pose = this.globals[j];
@@ -107,7 +113,8 @@ final class NpcLocomotionRig {
       this.maps[j].set(this.actor.nativeBody()).rotate(pose.normalize()).mul(this.preAlign[j]);
     }
     final float bob = weight == 1 ? this.to.bob() : mix(this.from.bob(), this.to.bob(), weight);
-    this.hips.set(this.actor.hips().x, this.actor.target().y - bob * this.legLength, this.actor.hips().z);
+    final float run = weight == 1 ? this.to.runWeight : mix(this.from.runWeight, this.to.runWeight, weight);
+    this.hips.set(this.actor.hips().x, this.actor.target().y - bob * this.legLength + runOffset * run, this.actor.hips().z);
   }
 
   private Quaternionf local(final String role, final float weight) {
@@ -135,8 +142,14 @@ final class NpcLocomotionRig {
 
   private float centroid(final NpcLocomotionPack.ClipId clip, final int[] patch, final float phase) {
     this.to.set(clip, phase, this.pack);
-    this.compose(1);
+    this.compose(1, 0);
     return this.actor.skin().soleCentroid(this.maps, patch, this.hips).dot(this.nativeForward);
+  }
+
+  private float takeoffSoleY(final NpcLocomotionPack.PlantWindow window, final int[] patch) {
+    this.to.set(RUN, window.endPhi(), this.pack);
+    this.compose(1, 0);
+    return this.actor.skin().soleMaxY(this.maps, patch, this.hips);
   }
 
   private static float mix(final float from, final float to, final float weight) { return from + (to - from) * weight; }
@@ -144,20 +157,21 @@ final class NpcLocomotionRig {
   private static final class Samples {
     private final NpcLocomotionPack.PoseOut first = new NpcLocomotionPack.PoseOut(), second = new NpcLocomotionPack.PoseOut();
     private final Quaternionf scratch = new Quaternionf();
-    private float weight;
+    private float weight, runWeight;
 
     void set(final NpcLocomotionController.Pose pose, final NpcLocomotionPack pack) {
       if(pose.gait() != NpcLocomotionController.Gait.LOCOMOTE || pose.runWeight() >= 1) {
         this.set(pose.dominantClip(), (float)pose.phase(), pack);
       } else {
         this.set(WALK, (float)pose.phase(), pack);
-        this.weight = pose.runWeight();
+        this.runWeight = this.weight = pose.runWeight();
         if(this.weight > 0) pack.sample(RUN, (float)pose.phase(), this.second);
       }
     }
 
     void set(final NpcLocomotionPack.ClipId clip, final float phase, final NpcLocomotionPack pack) {
       this.weight = 0;
+      this.runWeight = clip == RUN ? 1 : 0;
       pack.sample(clip, phase, this.first);
     }
 

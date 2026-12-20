@@ -127,6 +127,27 @@ class NpcLocomotionRigTest {
       flights++;
     }
     assertTrue(flights > 0);
+
+    // Straddle each seam by one authored tick, independently of the live stride rate.
+    final var run = f.pack.clipInfo(RUN);
+    final double halfTick = .5 / run.sampleCount();
+    for(final var window : List.of(run.leftPlantWindows().getFirst(), run.rightPlantWindows().getFirst())) {
+      for(final float seam : new float[]{window.startPhi(), window.endPhi()}) {
+        final float before = runHipY(f, output, seam - halfTick);
+        final float after = runHipY(f, output, seam + halfTick);
+        final float delta = Math.abs(after - before);
+        assertTrue(delta <= .03f * f.rig.legLength, "RUN seam " + seam + " hip delta: " + delta / f.rig.legLength + "L");
+      }
+    }
+  }
+
+  private static float runHipY(final Fixture f, final float[] output, final double phase) {
+    final float phi = (float)(phase - Math.floor(phase));
+    final var run = f.pack.clipInfo(RUN);
+    final var pose = new NpcLocomotionController.Pose(LOCOMOTE, 1, phi);
+    f.bind.skin().applyNpc(f.model, output, f.rig.pose(new NpcLocomotionController.Output(pose, pose, 1, 1,
+      run.leftPlantWindows().getFirst().contains(phi), run.rightPlantWindows().getFirst().contains(phi))));
+    return f.bind.skin().jointPosition(f.binding.mapping.anchors[HIPS]).y;
   }
 
   private static float lowest(final int[] patch, final float[] output) {

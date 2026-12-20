@@ -7,6 +7,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.util.List;
 
 import static legend.game.npc.NpcClipClassifier.ClipClass.*;
 import static legend.game.npc.NpcLocomotionController.Gait.*;
@@ -87,7 +88,22 @@ class NpcLocomotionControllerTest {
       last = story.alpha();
     }
     assertEquals(0, last);
-    assertTrue(this.move(.053f, 1).alpha() > 0);
+    for(int i = 1; i <= 6; i++) {
+      final float alpha = this.move(.053f, 1).alpha();
+      assertTrue(alpha > last);
+      if(i < 6) assertTrue(alpha < 1);
+      last = alpha;
+    }
+    assertEquals(1, last);
     assertEquals(0, this.controller.step(LOCOMOTION_CYCLE, this.root, 0, 0, 1, 1, true, false).alpha());
+  }
+
+  @Test void eligibleSpawnAndResetStartFullyGrounded() {
+    for(final var clip : List.of(STAND_IDLE, LOCOMOTION_CYCLE)) {
+      this.controller.reset();
+      assertEquals(1, this.controller.step(clip, this.root, 0, 0, 1, 1, false, true).alpha());
+    }
+    this.controller.reset();
+    assertEquals(0, this.controller.step(STAND_IDLE, this.root, 0, 0, 1, 1, false, false).alpha());
   }
 }

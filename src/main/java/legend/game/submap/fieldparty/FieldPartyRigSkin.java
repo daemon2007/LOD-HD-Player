@@ -318,20 +318,32 @@ public final class FieldPartyRigSkin {
 
   /** FK and the same linear blend weights as apply(), without posing unrelated vertices. */
   public Vector3f soleCentroid(final Matrix3f[] rotations, final int[] patch, final Vector3fc hips) {
+    return this.measureSole(rotations, patch, hips, false);
+  }
+
+  public float soleMaxY(final Matrix3f[] rotations, final int[] patch, final Vector3fc hips) {
+    return this.measureSole(rotations, patch, hips, true).y;
+  }
+
+  private Vector3f measureSole(final Matrix3f[] rotations, final int[] patch, final Vector3fc hips, final boolean lowest) {
     final var jointsRelative = this.chainPositions(rotations);
     final var result = new Vector3f();
     final var rest = new Vector3f();
     final var offset = new Vector3f();
+    final var posed = lowest ? new Vector3f() : result;
+    float maxY = Float.NEGATIVE_INFINITY;
     for(final int vertex : patch) {
+      if(lowest) posed.zero();
       rest.set(source[vertex * 16], source[vertex * 16 + 1], source[vertex * 16 + 2]);
       for(int k = vertex * 4; k < vertex * 4 + 4; k++) {
         if(weights[k] == 0) continue;
         final int j = influences[k];
         rotations[j].transform(rest.sub(pivots[j], offset)).mul(scale).add(jointsRelative[j]);
-        result.fma(weights[k], offset);
+        posed.fma(weights[k], offset);
       }
+      if(lowest) maxY = Math.max(maxY, posed.y);
     }
-    return result.div(patch.length).add(hips);
+    return lowest ? result.set(0, maxY + hips.y(), 0) : result.div(patch.length).add(hips);
   }
 
   private void apply(final Model124 model, final float[] output, final NpcPose npc) {
