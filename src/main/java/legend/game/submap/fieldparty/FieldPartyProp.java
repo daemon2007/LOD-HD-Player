@@ -30,6 +30,7 @@ public final class FieldPartyProp {
   private static final float LOCAL_ROLL=Float.parseFloat(System.getProperty("fieldparty.propLocalRoll","0"));private static final boolean LOCAL_FLIP=Boolean.getBoolean("fieldparty.propLocalFlip");
   public long queuedFrames;private float extMin=-53f,extMax=57f;
   private final org.joml.Matrix4f standardWorld=new org.joml.Matrix4f();
+  private final MV propRotation=new MV();
   private final MV diagRoot=new MV();
   /** Latest {tip xyz, butt xyz, HD fist xyz} of a correctable prop in the model root frame (native units); null before the first queue. */
   public static volatile float[] diag;
@@ -242,7 +243,16 @@ public final class FieldPartyProp {
     if(this.lavitzSpearPose != null) {
       this.lavitzSpearPose.placeWeapon(model, body, jointMv, jointMv2, world);
     }
-    if(FieldPartyModel.standardRender){GsGetLw(model.coord2_14,rootMv);standardWorld.set(world).setTranslation(world.transfer);legend.game.combat.trellis.HdLighting.queueStandard(RENDERER,object,standardWorld,rootMv).texture(texture,0).depthOffset(model.zOffset_a0*4);queuedFrames++;return true;}
+    if(FieldPartyModel.standardRender) {
+      GsGetLw(model.coord2_14,rootMv);
+      standardWorld.set(world).setTranslation(world.transfer);
+      final var queued = twoPart == null
+        ? legend.game.combat.trellis.HdLighting.queueStandardRigidProp(RENDERER,object,standardWorld,rootMv,propRotation)
+        : legend.game.combat.trellis.HdLighting.queueStandard(RENDERER,object,standardWorld,rootMv);
+      queued.texture(texture,0).depthOffset(model.zOffset_a0*4);
+      queuedFrames++;
+      return true;
+    }
     legend.game.combat.trellis.HdLighting.apply(RENDERER.queueModel(object,world,QueuedModelTmd.class).texture(texture,0).screenspaceOffset(GPU.getOffsetX()+GTE.getScreenOffsetX()-184,GPU.getOffsetY()+GTE.getScreenOffsetY()-120).depthOffset(model.zOffset_a0*4).usePs1Depth(model.usePs1Depth));
     queuedFrames++;return true;
   }

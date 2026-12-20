@@ -35,6 +35,7 @@ final class HdBattleProp {
   private final Vector3f tipA = new Vector3f(), tipB = new Vector3f(), bellyA = new Vector3f(), bellyB = new Vector3f();
   private final MV mvA = new MV(), mvB = new MV();
   private final MV lightRoot = new MV();
+  private final MV propRotation = new MV();
   private final Matrix4f world = new Matrix4f();
   /** rigid_part props with a shaft (spears): a point on the shaft axis in the part frame (the axis is local Z). */
   private final Vector3f shaftPoint = new Vector3f();
@@ -325,12 +326,7 @@ final class HdBattleProp {
     if(legend.game.submap.fieldparty.BattleAnimationCorrection.TRACE) {
       legend.game.submap.fieldparty.BattleAnimationCorrection.recordWeapon(this.world);
     }
-    GsGetLw(model.coord2_14, this.lightRoot);
-    final var queued = legend.game.combat.trellis.HdLighting.queueStandard(RENDERER, this.object, this.world, this.lightRoot).texture(this.texture, 0).depthOffset(model.zOffset_a0 * 4);
-    if(useScissor) {
-      queued.scissor(scissor);
-    }
-    this.frames++;
+    this.queueWorld(model, useScissor, scissor);
   }
 
   /** {@code drawPointWorld}: where the drawing hand holds the string (world space), or null; the bowstring is pulled toward it while the hand is near the string. */
@@ -430,12 +426,7 @@ final class HdBattleProp {
     if(legend.game.submap.fieldparty.BattleAnimationCorrection.TRACE) {
       legend.game.submap.fieldparty.BattleAnimationCorrection.recordWeapon(this.world);
     }
-    GsGetLw(model.coord2_14, this.lightRoot);
-    final var queued = legend.game.combat.trellis.HdLighting.queueStandard(RENDERER, this.object, this.world, this.lightRoot).texture(this.texture, 0).depthOffset(model.zOffset_a0 * 4);
-    if(useScissor) {
-      queued.scissor(scissor);
-    }
-    this.frames++;
+    this.queueWorld(model, useScissor, scissor);
   }
 
   /**
@@ -458,8 +449,15 @@ final class HdBattleProp {
       GsGetLw(model.modelParts_00[this.partA].coord2_04, this.mvA);
       this.world.set(this.mvA).setTranslation(this.mvA.transfer);
     }
+    this.queueWorld(model, useScissor, scissor);
+  }
+
+  private void queueWorld(final Model124 model, final boolean useScissor, final Rect4i scissor) {
     GsGetLw(model.coord2_14, this.lightRoot);
-    final var queued = legend.game.combat.trellis.HdLighting.queueStandard(RENDERER, this.object, this.world, this.lightRoot).texture(this.texture, 0).depthOffset(model.zOffset_a0 * 4);
+    final var queued = this.twoPart
+      ? legend.game.combat.trellis.HdLighting.queueStandard(RENDERER, this.object, this.world, this.lightRoot)
+      : legend.game.combat.trellis.HdLighting.queueStandardRigidProp(RENDERER, this.object, this.world, this.lightRoot, this.propRotation);
+    queued.texture(this.texture, 0).depthOffset(model.zOffset_a0 * 4);
     if(useScissor) {
       queued.scissor(scissor);
     }
