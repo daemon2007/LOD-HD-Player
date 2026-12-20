@@ -9,6 +9,8 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.joml.Matrix4f;
 
+import java.util.concurrent.atomic.AtomicBoolean;
+
 import static legend.core.GameEngine.GTE;
 import static legend.game.Graphics.lightColourMatrix_800c3508;
 import static legend.game.Graphics.lightDirectionMatrix_800c34e8;
@@ -24,6 +26,7 @@ import static legend.game.Graphics.lightDirectionMatrix_800c34e8;
  */
 public final class HdLighting {
   private static final Logger LOGGER = LogManager.getLogger(HdLighting.class);
+  private static final AtomicBoolean WARNED_INVALID_PROP_BASIS = new AtomicBoolean();
   public static final float DEFAULT_LIT_COLOUR_SCALE = 1.0f;
 
   private HdLighting() { }
@@ -78,5 +81,20 @@ public final class HdLighting {
       .lightDirection(lightDirectionMatrix_800c34e8)
       .lightColour(lightColourMatrix_800c3508)
       .backgroundColour(GTE.backgroundColour);
+  }
+
+  public static QueuedModelStandard queueStandardRigidProp(final RenderEngine renderer, final Obj object, final Matrix4f world, final MV root, final MV propRotation) {
+    if(Boolean.getBoolean("hd.lighting.propPartRotation") && isLit()) {
+      world.normalize3x3(propRotation);
+      propRotation.transfer.zero();
+      // Only use a proper rotation, not a degenerate, reflected or sheared frame.
+      if(propRotation.isFinite() && Math.abs(propRotation.determinant() - 1.0f) <= 1.0e-4f) {
+        return queueStandard(renderer, object, world, propRotation);
+      }
+      if(WARNED_INVALID_PROP_BASIS.compareAndSet(false, true)) {
+        LOGGER.warn("HD rigid prop has no usable rotation basis; using character-root lighting");
+      }
+    }
+    return queueStandard(renderer, object, world, root);
   }
 }

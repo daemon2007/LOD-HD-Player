@@ -44,10 +44,80 @@ class HdLightingTest {
     }
   }
 
+  @Test
+  void rigidPropUsesExistingRootLightWhenUnsetOrFalse() throws Exception {
+    final Matrix4f draw = propDraw();
+    final MV root = propRoot();
+    final Matrix4f expected = queuedDirection(draw, root, false);
+    assertEquals(expected, queuedDirection(draw, root, true));
+    System.setProperty("hd.lighting.propPartRotation", "false");
+    assertEquals(expected, queuedDirection(draw, root, true));
+  }
+
+  @Test
+  void optedInRigidPropQueuesItsOwnRotationWithoutScaleOrTranslation() throws Exception {
+    System.setProperty("hd.lighting.propPartRotation", "true");
+    final Matrix4f draw = propDraw();
+    final Matrix4f original = new Matrix4f(draw);
+    final Matrix4f expected = new Matrix4f().rotationX(0.6f);
+    assertTrue(expected.equals(queuedDirection(draw, propRoot(), true), 1e-6f));
+    assertEquals(original, draw);
+
+    final Matrix4f invalid = new Matrix4f(draw).scale(0.0f, 1.0f, 1.0f);
+    assertEquals(queuedDirection(invalid, propRoot(), false), queuedDirection(invalid, propRoot(), true));
+  }
+
+  @Test
+  void unlitPropPreservesLegacyLightingEvenWithOptIn() throws Exception {
+    System.setProperty("hd.lighting.propPartRotation", "true");
+    System.setProperty("hd.lighting", "unlit");
+    final Matrix4f draw = propDraw();
+    final MV root = propRoot();
+    assertEquals(queuedDirection(draw, root, false), queuedDirection(draw, root, true));
+    assertEquals(2.0f, HdLighting.vertices(TrellisMeshData.decode(minimalTrls()))[15]);
+  }
+
+  @Test
+  void optingInDoesNotChangeStandardBodyLighting() throws Exception {
+    System.setProperty("hd.lighting.propPartRotation", "true");
+    final Matrix4f expected = new Matrix4f().rotationY(1.2f);
+    assertTrue(expected.equals(queuedDirection(propDraw(), propRoot(), false), 1e-6f));
+  }
+
+  private static Matrix4f propDraw() {
+    return new Matrix4f().translation(10.0f, 20.0f, 30.0f).rotateX(0.6f).scale(2.0f, 3.0f, 4.0f);
+  }
+
+  private static MV propRoot() {
+    final MV root = new MV();
+    root.rotationY(1.2f);
+    root.transfer.set(1.0f, 2.0f, 3.0f);
+    return root;
+  }
+
+  private static Matrix4f queuedDirection(final Matrix4f draw, final MV root, final boolean rigidProp) throws Exception {
+    final var renderer = new RenderEngine();
+    final var object = new MeshObj("HD lighting test", new Mesh[0]);
+    final var previous = new Matrix3f(lightDirectionMatrix_800c34e8);
+    final var field = QueuedModelStandard.class.getDeclaredField("lightDirection");
+    field.setAccessible(true);
+    try {
+      lightDirectionMatrix_800c34e8.identity();
+      final var queued = rigidProp
+        ? HdLighting.queueStandardRigidProp(renderer, object, draw, root, new MV())
+        : HdLighting.queueStandard(renderer, object, draw, root);
+      return new Matrix4f((Matrix4f)field.get(queued));
+    } finally {
+      lightDirectionMatrix_800c34e8.set(previous);
+      object.delete();
+    }
+  }
+
   @AfterEach
   void clearProperties() {
     System.clearProperty("hd.lighting");
     System.clearProperty("hd.lighting.scale");
+    System.clearProperty("hd.lighting.propPartRotation");
   }
 
   private static byte[] minimalTrls() {
