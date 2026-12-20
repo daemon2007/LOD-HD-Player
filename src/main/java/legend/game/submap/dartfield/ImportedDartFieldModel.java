@@ -7,6 +7,7 @@ import legend.core.renderer.MeshObj;
 import legend.core.renderer.QueuedModelTmd;
 import legend.core.renderer.Texture;
 import legend.core.renderer.VertexOrder;
+import legend.game.combat.trellis.HdRenderContext;
 import legend.game.combat.trellis.TrellisMeshData;
 import legend.game.release.ReleaseRuntime;
 import legend.game.submap.fieldparty.FieldAnimationCorrection;
@@ -16,8 +17,6 @@ import legend.game.types.Model124;
 import java.nio.file.Path;
 import java.util.List;
 
-import static legend.core.GameEngine.GPU;
-import static legend.core.GameEngine.GTE;
 import static legend.core.GameEngine.RENDERER;
 import static legend.game.Graphics.GsGetLw;
 
@@ -207,11 +206,7 @@ public final class ImportedDartFieldModel {
 
   public void queue(final Model124 model, final Texture nativeTexture) {
     GsGetLw(model.coord2_14, this.root);
-    legend.game.combat.trellis.HdLighting.apply(RENDERER.queueModel(this.object, this.root, QueuedModelTmd.class)
-      .texture(this.texture, 0)
-      .screenspaceOffset(GPU.getOffsetX() + GTE.getScreenOffsetX() - 184, GPU.getOffsetY() + GTE.getScreenOffsetY() - 120)
-      .depthOffset(model.zOffset_a0 * 4)
-      .usePs1Depth(model.usePs1Depth));
+    HdRenderContext.applyLegacyTmd(RENDERER.queueModel(this.object, this.root, QueuedModelTmd.class).texture(this.texture, 0), model);
     this.queuedFrames++;
     if(this.sword != null) {
       // The HD body is empty-handed and the native hand is hidden, so this is the only sword drawn. As for production

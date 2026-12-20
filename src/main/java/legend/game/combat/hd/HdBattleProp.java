@@ -5,6 +5,7 @@ import com.google.gson.JsonParser;
 import legend.core.gpu.Rect4i;
 import legend.core.gte.MV;
 import legend.core.renderer.*;
+import legend.game.combat.trellis.HdRenderContext;
 import legend.game.combat.trellis.TrellisMeshData;
 import legend.game.types.Model124;
 import org.joml.Matrix3f;
@@ -457,7 +458,7 @@ final class HdBattleProp {
     final var queued = this.twoPart
       ? legend.game.combat.trellis.HdLighting.queueStandard(RENDERER, this.object, this.world, this.lightRoot)
       : legend.game.combat.trellis.HdLighting.queueStandardRigidProp(RENDERER, this.object, this.world, this.lightRoot, this.propRotation);
-    queued.texture(this.texture, 0).depthOffset(model.zOffset_a0 * 4);
+    queued.texture(this.texture, 0).depthOffset(HdRenderContext.depthOffset(model));
     if(useScissor) {
       queued.scissor(scissor);
     }

@@ -3,6 +3,7 @@ package legend.game.submap.plos;
 import com.google.gson.JsonParser;
 import legend.core.gte.MV;
 import legend.core.renderer.*;
+import legend.game.combat.trellis.HdRenderContext;
 import legend.game.combat.trellis.TrellisMeshData;
 import legend.game.types.Model124;
 
@@ -70,9 +71,7 @@ public final class PlosFieldModel {
     GsGetLw(model.coord2_14,root);
     // The existing TMD shader supports direct RGB textures and field depth.
     // Vertex flag 2 selects unlit base color; no PBR/lighting equivalence claim.
-    legend.game.combat.trellis.HdLighting.apply(RENDERER.queueModel(object,root,QueuedModelTmd.class).texture(texture,0)
-      .screenspaceOffset(GPU.getOffsetX()+GTE.getScreenOffsetX()-184,GPU.getOffsetY()+GTE.getScreenOffsetY()-120)
-      .depthOffset(model.zOffset_a0*4).usePs1Depth(model.usePs1Depth));
+    HdRenderContext.applyLegacyTmd(RENDERER.queueModel(object,root,QueuedModelTmd.class).texture(texture,0),model);
     queuedFrames++;
   }
   public void delete(){object.delete();texture.delete();}

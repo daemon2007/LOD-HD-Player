@@ -4,6 +4,7 @@ import com.google.gson.JsonParser;
 import legend.core.gpu.Rect4i;
 import legend.core.gte.MV;
 import legend.core.renderer.*;
+import legend.game.combat.trellis.HdRenderContext;
 import legend.game.combat.trellis.TrellisMeshData;
 import legend.game.types.Model124;
 import org.joml.Matrix4f;
@@ -58,7 +59,7 @@ public final class RoseBattleModel {
     long start=PROFILE?System.nanoTime():0;skin.apply(model,mesh.vertices());long skinned=PROFILE?System.nanoTime():0;mesh.update();
     if(PROFILE){lastSkinNanos=skinned-start;lastUploadNanos=System.nanoTime()-skinned;}
     legend.game.Graphics.GsGetLw(model.coord2_14,root);world.set(root).setTranslation(root.transfer);
-    var queued=legend.game.combat.trellis.HdLighting.queueStandard(RENDERER,object,world,root).texture(texture,0).depthOffset(model.zOffset_a0*4);
+    var queued=legend.game.combat.trellis.HdLighting.queueStandard(RENDERER,object,world,root).texture(texture,0).depthOffset(HdRenderContext.depthOffset(model));
     if(useScissor)queued.scissor(scissor);queuedFrames++;
   }
   public void delete(){object.delete();texture.delete();}

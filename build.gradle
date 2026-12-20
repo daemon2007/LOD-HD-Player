@@ -1703,7 +1703,9 @@ def studioUnitClasses = ['QualityGateFailureInjectionTest', 'StudioDualQuaternio
                          'DartV3NativeWeaponAlignmentUnitTest', 'TrueNativeFrameCalibrationUnitTest',
                          'ReplaySamplerTest', 'StudioAutoFixUnitTest', 'StudioAutoFixBatchUnitTest', 'NpcReplacementTest',
                          'NpcLocomotionTest', 'NpcLocomotionControllerTest'].collect { "**/posestudio/${it}.class" } +
-  ['**/combat/trellis/HdLightingTest.class', '**/submap/NpcLocomotionRigTest.class']
+  ['**/combat/trellis/HdLightingTest.class', '**/submap/NpcLocomotionRigTest.class',
+   '**/combat/hd/HdBattleRenderHooksTest.class', '**/renderer/HdRenderContextTest.class', '**/renderer/RenderEngineHooksTest.class',
+   '**/renderer/RenderHookWiringTest.class']
 def studioPackagedClasses = ['PackagedClosureGateTest', 'StudioPackagedAppGuiTest', 'M5F1PackagedStudioTest',
                             'WeightOptimizerV2PackagedTest', 'WeightOptimizerV3PackagedTest', 'TdB2PackagedUiTest'].collect { "**/posestudio/${it}.class" }
 

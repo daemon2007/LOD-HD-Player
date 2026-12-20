@@ -9,6 +9,7 @@ import legend.core.renderer.QueuedModelTmd;
 import legend.core.renderer.Texture;
 import legend.core.renderer.VertexOrder;
 import legend.game.combat.trellis.HdLighting;
+import legend.game.combat.trellis.HdRenderContext;
 import legend.game.npc.NpcClipClassifier;
 import legend.game.npc.NpcLocomotionController;
 import legend.game.npc.NpcLocomotionPack;
@@ -278,9 +279,7 @@ final class NpcFieldRenderer {
         else this.skin.applyNpc(model, this.mesh.vertices(), this.locomotion.pose(pose));
       }
       this.mesh.update();
-      HdLighting.apply(RENDERER.queueModel(this.object, this.root, QueuedModelTmd.class).texture(this.texture, 0)
-        .screenspaceOffset(GPU.getOffsetX() + GTE.getScreenOffsetX() - 184, GPU.getOffsetY() + GTE.getScreenOffsetY() - 120)
-        .depthOffset(model.zOffset_a0 * 4).usePs1Depth(model.usePs1Depth));
+      HdRenderContext.applyLegacyTmd(RENDERER.queueModel(this.object, this.root, QueuedModelTmd.class).texture(this.texture, 0), model);
       return true;
     }
 

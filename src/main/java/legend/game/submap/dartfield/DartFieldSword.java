@@ -2,6 +2,7 @@ package legend.game.submap.dartfield;
 
 import legend.core.gte.MV;
 import legend.core.renderer.*;
+import legend.game.combat.trellis.HdRenderContext;
 import legend.game.tmd.TmdObjTable1c;
 import legend.game.types.CContainer;
 import legend.game.types.Model124;
@@ -66,11 +67,8 @@ public final class DartFieldSword {
     // HD body skips native part draws; do not consume a stale paused child cache.
     if(prop!=null){prop.queue(model,delta);queuedFrames++;return;} // HD sword replaces the native sword subset
     DartFieldMod.invalidateNativeCoordinates(model);GsGetLw(model.modelParts_00[6].coord2_04,world);
-    var queue=RENDERER.queueModel(object,world,QueuedModelTmd.class)
-      .screenspaceOffset(GPU.getOffsetX()+GTE.getScreenOffsetX()-184,GPU.getOffsetY()+GTE.getScreenOffsetY()-120)
-      .depthOffset(model.zOffset_a0*4).usePs1Depth(model.usePs1Depth)
-      .lightDirection(lightDirectionMatrix_800c34e8).lightColour(lightColourMatrix_800c3508)
-      .backgroundColour(GTE.backgroundColour).tmdTranslucency(model.tpage_108>>>5&3)
+    var queue=HdRenderContext.applyLegacyTmd(RENDERER.queueModel(object,world,QueuedModelTmd.class),model)
+      .tmdTranslucency(model.tpage_108>>>5&3)
       .translucentDepthComparator(DepthComparator.LESS);
     if(nativeTexture!=null)queue.texture(nativeTexture);
     queuedFrames++;

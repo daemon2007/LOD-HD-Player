@@ -4,6 +4,7 @@ import com.google.gson.JsonParser;
 import legend.core.gpu.Rect4i;
 import legend.core.gte.MV;
 import legend.core.renderer.*;
+import legend.game.combat.trellis.HdRenderContext;
 import legend.game.combat.trellis.TrellisMeshData;
 import legend.game.submap.dartfield.DartFieldSkin;
 import legend.game.submap.fieldparty.BattleAnimationCorrection;
@@ -153,7 +154,7 @@ final class DartBattleHdModel implements HdBattleBody {
     }
     this.mesh.update();
     this.world.set(this.root).setTranslation(this.root.transfer);
-    final var queued = legend.game.combat.trellis.HdLighting.queueStandard(RENDERER, this.object, this.world, this.root).texture(this.texture, 0).depthOffset(model.zOffset_a0 * 4);
+    final var queued = legend.game.combat.trellis.HdLighting.queueStandard(RENDERER, this.object, this.world, this.root).texture(this.texture, 0).depthOffset(HdRenderContext.depthOffset(model));
     if(useScissor) {
       queued.scissor(scissor);
     }

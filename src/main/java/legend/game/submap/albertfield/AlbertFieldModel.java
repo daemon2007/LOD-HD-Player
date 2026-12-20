@@ -3,6 +3,7 @@ package legend.game.submap.albertfield;
 import com.google.gson.JsonParser;
 import legend.core.gte.MV;
 import legend.core.renderer.*;
+import legend.game.combat.trellis.HdRenderContext;
 import legend.game.combat.trellis.TrellisMeshData;
 import legend.game.submap.feyrbrand.FeyrbrandFieldModel;
 import legend.game.types.Model124;
@@ -147,9 +148,7 @@ final class AlbertFieldModel {
 
     void queue(Model124 model) {
       GsGetLw(model.coord2_14, root);
-      legend.game.combat.trellis.HdLighting.apply(RENDERER.queueModel(object, root, QueuedModelTmd.class).texture(texture, 0)
-        .screenspaceOffset(GPU.getOffsetX() + GTE.getScreenOffsetX() - 184, GPU.getOffsetY() + GTE.getScreenOffsetY() - 120)
-        .depthOffset(model.zOffset_a0 * 4).usePs1Depth(model.usePs1Depth));
+      HdRenderContext.applyLegacyTmd(RENDERER.queueModel(object, root, QueuedModelTmd.class).texture(texture, 0), model);
     }
 
     void delete() {

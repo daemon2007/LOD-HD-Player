@@ -11,6 +11,7 @@ import legend.game.characters.ElementSet;
 import legend.game.characters.StatCollection;
 import legend.game.characters.StatType;
 import legend.game.combat.Battle;
+import legend.game.combat.hd.HdBattleRenderHooks;
 import legend.game.combat.types.AttackType;
 import legend.game.combat.types.BattleObject;
 import legend.game.combat.types.BattleSoundUsage;
@@ -42,12 +43,10 @@ import static legend.core.GameEngine.REGISTRIES;
 import static legend.core.GameEngine.RENDERER;
 import static legend.game.EngineStates.currentEngineState_8004dd04;
 import static legend.game.Graphics.GsGetLws;
-import static legend.game.Graphics.GsMulCoord2;
 import static legend.game.Graphics.GsSetLightMatrix;
 import static legend.game.Graphics.lightColourMatrix_800c3508;
 import static legend.game.Graphics.lightDirectionMatrix_800c34e8;
 import static legend.game.Graphics.tmdGp0Tpage_1f8003ec;
-import static legend.game.Graphics.worldToScreenMatrix_800c3548;
 import static legend.game.Graphics.zOffset_1f8003e8;
 import static legend.game.Models.animateModel;
 import static legend.game.Models.applyModelRotationAndScale;
@@ -782,12 +781,7 @@ public abstract class BattleEntity27c extends BattleObject {
         final ModelPart10 part = model.modelParts_00[i];
 
         GsGetLws(part.coord2_04, this.lw, this.ls);
-        final Vector3f offset = this.nativePartRenderOffsets == null ? null : this.nativePartRenderOffsets.get(i);
-        if(offset != null) {
-          this.lw.transfer.add(offset);
-          this.ls.set(this.lw);
-          GsMulCoord2(worldToScreenMatrix_800c3548, this.ls);
-        }
+        HdBattleRenderHooks.offsetNativePart(this.nativePartRenderOffsets, i, this.lw, this.ls);
         GsSetLightMatrix(this.lw);
         GTE.setTransforms(this.ls);
         Renderer.renderDobj2(part, true, 0);
