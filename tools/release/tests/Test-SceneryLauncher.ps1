@@ -6,15 +6,26 @@ $state = Join-Path $Fixture 'state'
 foreach ($folder in $external,$state) { [void][IO.Directory]::CreateDirectory($folder) }
 foreach ($leaf in 'one','other','third') { [void][IO.Directory]::CreateDirectory((Join-Path $external $leaf)) }
 '{"disc1":"one","later":"other","arena":"third"}' | Set-Content (Join-Path $state 'scenery.json') -Encoding UTF8
-if ($Case -in 'managed','duplicate','traversal') {
+if ($Case -in 'managed','duplicate','traversal','hash-match','hash-mismatch','hash-malformed') {
   $path = Join-Path $state 'scenery.json'
   $profile = Get-Content $path -Raw | ConvertFrom-Json
   $file = if ($Case -eq 'traversal') { '../outside.jar' } else { 'one/sample.jar' }
-  $selection = @(@{id='sample';file=$file})
+  $sampleBytes = [byte[]]@()
+  [IO.File]::WriteAllBytes((Join-Path $external 'one/sample.jar'),$sampleBytes)
+  $entry = @{id='sample';file=$file}
+  if ($Case -eq 'hash-match') {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $entry.sha256 = [BitConverter]::ToString($sha.ComputeHash($sampleBytes)).Replace('-', '').ToLowerInvariant() }
+    finally { $sha.Dispose() }
+  } elseif ($Case -eq 'hash-mismatch') {
+    $entry.sha256 = '0' * 64
+  } elseif ($Case -eq 'hash-malformed') {
+    $entry.sha256 = 'A' * 64
+  }
+  $selection = @($entry)
   if ($Case -eq 'duplicate') { $selection += $selection }
   $profile | Add-Member -MemberType NoteProperty -Name modules -Value $selection
   $profile | ConvertTo-Json -Depth 4 | Set-Content $path -Encoding UTF8
-  [IO.File]::WriteAllBytes((Join-Path $external 'one/sample.jar'),[byte[]]@())
 }
 if ($Case -eq 'junction') {
   $link = Join-Path $Fixture 'linked'
@@ -42,10 +53,10 @@ try {
     $start.Arguments = '@' + $argfile
     $failure = $null
     try { . ([scriptblock]::Create($block[0].Extent.Text)) } catch { $failure = $_ }
-    if ($Case -in 'valid','omitted','managed') {
+    if ($Case -in 'valid','omitted','managed','hash-match') {
       if ($failure) { throw $failure }
       $expected = '@baseline.args'
-      if ($Case -eq 'managed') {
+      if ($Case -in 'managed','hash-match') {
         $expected = ('"-Dscenery.module.sample={0}\one\sample.jar" "-Dscenery.managed=sample" ' -f $external) + $expected
       }
       if ($Case -ne 'omitted') {
@@ -53,7 +64,7 @@ try {
       }
       if ($start.Arguments -cne $expected) { throw "Unexpected launch arguments for $name" }
     } else {
-      $pattern = @{native='requires HD mode';missing='absent';junction='Linked paths';overlap='overlap';duplicate='unique';traversal='traversal'}[$Case]
+      $pattern = @{native='requires HD mode';missing='absent';junction='Linked paths';overlap='overlap';duplicate='unique';traversal='traversal';'hash-mismatch'='SHA-256 mismatch';'hash-malformed'='64-character lowercase SHA-256'}[$Case]
       if (!$failure -or $failure.Exception.Message -notmatch $pattern) { throw "Unexpected rejection for $name $failure" }
     }
   }

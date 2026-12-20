@@ -75,6 +75,22 @@ function Get-SceneryArguments([string]$Folder, [string]$ProfileState, [string[]]
       if (!$file.StartsWith($external.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
         throw 'The selected module is outside the scenery root.'
       }
+      $shaProp = $module.PSObject.Properties['sha256']
+      if ($null -ne $shaProp) {
+        $expectedSha = $shaProp.Value
+        if ($expectedSha -isnot [string] -or $expectedSha -cnotmatch '\A[0-9a-f]{64}\z') {
+          throw "Expected a 64-character lowercase SHA-256 fingerprint for scenery module $id."
+        }
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try {
+          $stream = [IO.File]::OpenRead($file)
+          try { $actualSha = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() }
+          finally { $stream.Dispose() }
+        } finally { $sha.Dispose() }
+        if ($actualSha -cne $expectedSha) {
+          throw "Scenery module $id SHA-256 mismatch: expected $expectedSha, got $actualSha."
+        }
+      }
       $ids += $id
       '"-Dscenery.module.' + $id + '=' + $file + '"'
     }

@@ -10,10 +10,16 @@ Create a UTF-8 `scenery.json` file in the Player's `state` directory. Set the th
   "later": "remaining",
   "arena": "surfaces",
   "modules": [
-    { "id": "example_field", "file": "extensions/example.jar" }
+    {
+      "id": "example_field",
+      "file": "extensions/example.jar",
+      "sha256": "<64 lowercase hex characters>"
+    }
   ]
 }
 ```
+
+Adding a `"sha256"` fingerprint (64 lowercase hexadecimal characters) to each module entry is recommended. When present, the launcher hashes the module file before startup and refuses to launch on a mismatch or malformed value. When omitted, the module loads without fingerprint verification.
 
 Choose individual field modules only. A directory mapping supplies a texture search path and does not enable any module. Omit `modules` for a texture-path-only launch. Leave managed modules out of the regular `state/mods` directory. That directory remains active for ordinary user mods in every mode.
 
