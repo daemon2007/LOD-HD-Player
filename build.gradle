@@ -1179,6 +1179,7 @@ tasks.register('releaseInfrastructureTest', Test) {
   include '**/FruegelReleaseTest.class'
   include '**/FruegelModTest.class'
   include '**/SceneryLauncherTest.class'
+  include '**/SceneryInspectTest.class'
   include '**/SceneryModsTest.class'
   include '**/UserAnimationCorrectionsTest.class'
   include '**/ImportedFieldPackageTest.class'
