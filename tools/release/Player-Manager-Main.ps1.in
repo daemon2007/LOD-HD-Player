@@ -134,6 +134,7 @@ try {
       Assert-Separate $root ([IO.Path]::GetDirectoryName($native))
       if ($Action -eq 'Verify') { Assert-Destinations $prior.Index $root }
       $mode = @{RetailFiles=$native; VerifyOnly=($VerifyOnly -or $Action -eq 'Verify'); Native=($Action -eq 'PlayNative')}
+      if ($SceneryPack) { $mode.SceneryPack = $SceneryPack }
       Invoke-Release $prior.Index $root $jdk $mode
       break
     }

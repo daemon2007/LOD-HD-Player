@@ -20,12 +20,14 @@ param(
   [string]$EngineId = 'm3-4b-contributor',
   # HD assets of a separately installed Player runtime (published v0.2 companion behaviour).
   [string]$HdAssets,
+  [ValidateNotNullOrEmpty()][string]$SceneryPack,
   [switch]$Native,
   [switch]$DisableSessionRegistry,
   [switch]$VerifyOnly,
   [switch]$HdPropRootLighting
 )
 $ErrorActionPreference = 'Stop'
+if ($Native -and $SceneryPack) { throw '-SceneryPack requires HD mode.' }
 if ($Native -and $HdPropRootLighting) { throw '-HdPropRootLighting requires HD mode.' }
 Add-Type -AssemblyName System.IO.Compression
 
@@ -41,6 +43,66 @@ function Get-OrdinaryPath([string]$InputPath, [bool]$Directory) {
     $item = if ($item.PSIsContainer) { $item.Parent } else { $item.Directory }
   }
   return $full
+}
+
+function Get-SceneryArguments([string]$Folder, [string]$ProfileState, [string[]]$OtherRoots, [bool]$IsNative) {
+  if ($IsNative) { throw '-SceneryPack requires HD mode.' }
+  $external = Get-OrdinaryPath $Folder $true
+  foreach ($other in $OtherRoots) { Assert-Disjoint $external $other }
+  # A local profile maps provider-specific subdirectories without redistributing provider data.
+  $profile = Get-OrdinaryPath (Join-Path $ProfileState 'scenery.json') $false
+  $settings = Get-Content -Raw -Encoding UTF8 -LiteralPath $profile | ConvertFrom-Json
+  $argsOut = [Collections.Generic.List[string]]::new()
+  foreach ($key in 'disc1','later','arena') {
+    $prop = $settings.PSObject.Properties[$key]
+    if ($null -eq $prop) { continue }
+    $leaf = $prop.Value
+    if ($leaf -isnot [string] -or $leaf -notmatch '^[^\\/:*?"<>|\x00-\x1f]+$' -or $leaf -match '[. ]$') {
+      throw "Expected a single directory name for $key in the scenery profile."
+    }
+    $path = Get-OrdinaryPath (Join-Path $external $leaf) $true
+    $argsOut.Add('"-D' + $key + '.textures=' + $path + '"')
+  }
+  if ($settings.modules) {
+    $ids = @()
+    foreach ($module in $settings.modules) {
+      $id = $module.id
+      $relative = $module.file
+      if ($id -isnot [string] -or $id -cnotmatch '\A[a-z][a-z0-9_]*\z' -or $ids -contains $id) {
+        throw 'Expected unique lowercase scenery module IDs.'
+      }
+      if ($relative -isnot [string] -or $relative -notmatch '\A[^\\/:*?"<>|\x00-\x1f]+[\\/][^\\/:*?"<>|\x00-\x1f]+\.jar\z') {
+        throw 'Select an individual module within an external scenery subdirectory.'
+      }
+      $file = Get-OrdinaryPath (Join-Path $external $relative) $false
+      if (!$file.StartsWith($external.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'The selected module is outside the scenery root.'
+      }
+      $shaProp = $module.PSObject.Properties['sha256']
+      if ($null -ne $shaProp) {
+        $expectedSha = $shaProp.Value
+        if ($expectedSha -isnot [string] -or $expectedSha -cnotmatch '\A[0-9a-f]{64}\z') {
+          throw "Expected a 64-character lowercase SHA-256 fingerprint for scenery module $id."
+        }
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try {
+          $stream = [IO.File]::OpenRead($file)
+          try { $actualSha = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() }
+          finally { $stream.Dispose() }
+        } finally { $sha.Dispose() }
+        if ($actualSha -cne $expectedSha) {
+          throw "Scenery module $id SHA-256 mismatch: expected $expectedSha, got $actualSha."
+        }
+      }
+      $ids += $id
+      $argsOut.Add('"-Dscenery.module.' + $id + '=' + $file + '"')
+    }
+    $argsOut.Add('"-Dscenery.managed=' + ($ids -join ',') + '"')
+  }
+  if ($argsOut.Count -eq 0) {
+    throw 'Scenery profile must specify at least one texture root or module.'
+  }
+  return $argsOut.ToArray()
 }
 
 function Assert-Disjoint([string]$Left, [string]$Right) {
@@ -230,8 +292,12 @@ try {
       foreach ($key in 'JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS', 'JDK_JAVA_OPTIONS', 'CLASSPATH') { $start.EnvironmentVariables.Remove($key) }
       $start.EnvironmentVariables['TEMP'] = $(if ($externalTemp) { $externalTemp } else { $temp })
       $start.EnvironmentVariables['TMP'] = $(if ($externalTemp) { $externalTemp } else { $temp })
-      # The only process argument is a relative, ASCII filename generated above.
       $start.Arguments = '@' + $argfile
+      if ($SceneryPack) {
+        # Use Windows Unicode process arguments for paths. Keep the generated argfile ASCII.
+        $extra = @(Get-SceneryArguments $SceneryPack $stateRoot @($stateRoot,$sourceRoot,$root,$payloadRoot,$javaRoot) $Native.IsPresent)
+        $start.Arguments = ($extra -join ' ') + ' ' + $start.Arguments
+      }
       $process = [Diagnostics.Process]::Start($start)
       try { $process.WaitForExit(); $exitCode = $process.ExitCode } finally { $process.Dispose() }
       if ($exitCode -ne 0) { throw "Java exited $exitCode. Review the preflight message or debug.log in $stateRoot." }

@@ -28,6 +28,7 @@ import static legend.core.GameEngine.CONFIG;
 import static legend.core.GameEngine.MODS;
 import static legend.core.GameEngine.SAVES;
 import static legend.core.GameEngine.bootMods;
+import static legend.core.GameEngine.campaignMods;
 import static legend.game.FullScreenEffects.fullScreenEffect_800bb140;
 import static legend.game.FullScreenEffects.startFadeEffect;
 import static legend.game.Menus.deallocateRenderables;
@@ -104,7 +105,7 @@ public class CampaignSelectionScreen extends MenuScreen {
     CONFIG.clearConfig(ConfigStorageLocation.CAMPAIGN);
     campaign.loadConfigInto(CONFIG);
 
-    final Set<String> currentMods = MODS.getAllModIds();
+    final Set<String> currentMods = campaignMods(MODS.getAllModIds());
     final Set<String> knownMods;
     if(CONFIG.hasConfig(CoreMod.KNOWN_MODS_CONFIG.get())) {
       knownMods = Set.of(CONFIG.getConfig(CoreMod.KNOWN_MODS_CONFIG.get()));
@@ -114,7 +115,7 @@ public class CampaignSelectionScreen extends MenuScreen {
       knownMods = currentMods;
     }
 
-    if(!currentMods.equals(knownMods)) {
+    if(!currentMods.equals(campaignMods(knownMods))) {
       menuStack.pushScreen(new MessageBoxScreen(I18n.translate("lod_core.ui.campaign_selection.installed_mods_changed"), MessageBoxType.CONFIRMATION, result -> {
         if(result == MessageBoxResult.YES) {
           this.changeMods(campaign, () -> this.bootModsAndLoadSaves(campaign));
@@ -130,11 +131,16 @@ public class CampaignSelectionScreen extends MenuScreen {
   private void bootModsAndLoadSaves(final Campaign campaign) {
     final Set<String> missingMods;
     if(campaign.config.hasConfig(CoreMod.ENABLED_MODS_CONFIG.get())) {
-      missingMods = bootMods(Set.of(campaign.config.getConfig(CoreMod.ENABLED_MODS_CONFIG.get())));
+      final Set<String> saved = Set.of(campaign.config.getConfig(CoreMod.ENABLED_MODS_CONFIG.get()));
+      final Set<String> selected = campaignMods(saved);
+      if(!saved.equals(selected)) {
+        campaign.config.setConfig(CoreMod.ENABLED_MODS_CONFIG.get(), selected.toArray(String[]::new));
+      }
+      missingMods = bootMods(selected);
     } else {
       // Fallback for old saves from before the config key existed
       missingMods = bootMods(MODS.getAllModIds());
-      campaign.config.setConfig(CoreMod.ENABLED_MODS_CONFIG.get(), MODS.getAllModIds().toArray(String[]::new));
+      campaign.config.setConfig(CoreMod.ENABLED_MODS_CONFIG.get(), campaignMods(MODS.getAllModIds()).toArray(String[]::new));
     }
 
     if(missingMods.isEmpty()) {
@@ -153,7 +159,7 @@ public class CampaignSelectionScreen extends MenuScreen {
   private void loadSaves(final Campaign campaign) {
     startFadeEffect(1, 5);
 
-    campaign.config.setConfig(CoreMod.KNOWN_MODS_CONFIG.get(), MODS.getAllModIds().toArray(String[]::new));
+    campaign.config.setConfig(CoreMod.KNOWN_MODS_CONFIG.get(), campaignMods(MODS.getAllModIds()).toArray(String[]::new));
     ConfigStorage.saveConfig(campaign.config, ConfigStorageLocation.CAMPAIGN, campaign.path.resolve("campaign_config.dcnf"));
 
     this.selectedCampaign = campaign;
@@ -203,7 +209,7 @@ public class CampaignSelectionScreen extends MenuScreen {
   }
 
   private void changeMods(final Campaign campaign, final Runnable onClose) {
-    final Set<String> originalMods = Set.of(campaign.config.getConfig(CoreMod.ENABLED_MODS_CONFIG.get()));
+    final Set<String> originalMods = campaignMods(Set.of(campaign.config.getConfig(CoreMod.ENABLED_MODS_CONFIG.get())));
     final Set<String> modIds = new HashSet<>(originalMods);
 
     menuStack.pushScreen(new ModsScreen(modIds, () -> {
