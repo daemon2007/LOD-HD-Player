@@ -190,14 +190,23 @@ final class SceneryMods {
     Files.copy(source, root.resolve(source.getFileName())).toFile().deleteOnExit();
   }
 
+  @FunctionalInterface
+  interface Linker {
+    void link(Path target, Path source) throws IOException;
+  }
+
   // Ordinary mods retain private copies. Managed providers are read-only for the session.
   static void stageProvider(final Path source, final Path root) throws IOException {
+    stageProvider(source, root, Files::createLink);
+  }
+
+  static void stageProvider(final Path source, final Path root, final Linker linker) throws IOException {
     if(!Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS)) {
       throw new IOException("Expected a regular scenery JAR: " + source);
     }
     final Path target = root.resolve(source.getFileName());
     try {
-      Files.createLink(target, source);
+      linker.link(target, source);
     } catch(final FileAlreadyExistsException collision) {
       throw collision;
     } catch(final IOException | UnsupportedOperationException unavailable) {

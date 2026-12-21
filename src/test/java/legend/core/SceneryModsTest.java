@@ -88,6 +88,49 @@ class SceneryModsTest {
     assertThrows(IOException.class, () -> SceneryMods.stageProvider(stage, root));
   }
 
+  @Test void copyFallbackWhenHardlinksAreUnavailable(@TempDir final Path root) throws IOException {
+    final Path source = Files.writeString(root.resolve("provider.jar"), "original-bytes");
+    final Path stage1 = Files.createDirectory(root.resolve("stage-unsupported"));
+    SceneryMods.stageProvider(source, stage1, (target, src) -> {
+      throw new UnsupportedOperationException("hardlinks unsupported");
+    });
+    final Path copy1 = stage1.resolve("provider.jar");
+    assertEquals(-1L, Files.mismatch(source, copy1));
+    assertFalse(Files.isSameFile(source, copy1));
+    Files.writeString(copy1, "mutated-copy");
+    assertEquals("original-bytes", Files.readString(source));
+
+    final Path stage2 = Files.createDirectory(root.resolve("stage-cross-device"));
+    SceneryMods.stageProvider(source, stage2, (target, src) -> {
+      throw new IOException("Cross-device link");
+    });
+    final Path copy2 = stage2.resolve("provider.jar");
+    assertEquals(-1L, Files.mismatch(source, copy2));
+    assertFalse(Files.isSameFile(source, copy2));
+    Files.delete(copy2);
+    assertEquals("original-bytes", Files.readString(source));
+
+    // FileAlreadyExistsException must propagate rather than falling back to copy.
+    final Path stage3 = Files.createDirectory(root.resolve("stage-collision"));
+    Files.writeString(stage3.resolve("provider.jar"), "existing");
+    assertThrows(java.nio.file.FileAlreadyExistsException.class, () ->
+      SceneryMods.stageProvider(source, stage3, (target, src) -> {
+        throw new java.nio.file.FileAlreadyExistsException(target.toString());
+      }));
+    assertEquals("existing", Files.readString(stage3.resolve("provider.jar")));
+
+    // Copy failure keeps the original link failure as suppressed.
+    final Path stage4 = Files.createDirectory(root.resolve("stage-copy-fail"));
+    final Path existing = Files.writeString(stage4.resolve("provider.jar"), "blocker");
+    final IOException thrown = assertThrows(IOException.class, () ->
+      SceneryMods.stageProvider(source, stage4, (target, src) -> {
+        throw new IOException("link unavailable");
+      }));
+    assertEquals(1, thrown.getSuppressed().length);
+    assertEquals("link unavailable", thrown.getSuppressed()[0].getMessage());
+    assertEquals("blocker", Files.readString(existing));
+  }
+
   @Test void staleStagingCleanup(@TempDir final Path root) throws IOException {
     final Path ordinary = Files.createDirectory(root.resolve("ordinary"));
     Files.writeString(ordinary.resolve("user.jar"), "unchanged");
