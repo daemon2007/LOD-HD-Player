@@ -72,6 +72,15 @@ function Resolve-SceneryInspectorClasspath([string]$ExplicitClasspath) {
   return $lock.classpath[0].path
 }
 
+function Get-SceneryStreamSha256([IO.Stream]$Stream) {
+  $sha = [Security.Cryptography.SHA256]::Create()
+  try {
+    return [BitConverter]::ToString($sha.ComputeHash($Stream)).Replace('-', '').ToLowerInvariant()
+  } finally {
+    $sha.Dispose()
+  }
+}
+
 function Get-SceneryInventory([string]$Pack,[string]$State,[string]$JavaHome,[string[]]$Only,$Locks,[string]$InspectorClasspath,[string]$CatalogPath) {
   $root = Resolve-SceneryPath $Pack $true
   $statePath = Resolve-SceneryPath $State $true
@@ -126,9 +135,11 @@ function Get-SceneryInventory([string]$Pack,[string]$State,[string]$JavaHome,[st
         if ($null -ne $Locks) {
           $inputFile = [IO.File]::OpenRead($file)
           $Locks.Add($inputFile)
-          $result.sha256 = (Get-FileHash -InputStream $inputFile -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
+          $result.sha256 = Get-SceneryStreamSha256 $inputFile
         } else {
-          $result.sha256 = (Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
+          $inputFile = [IO.File]::OpenRead($file)
+          try { $result.sha256 = Get-SceneryStreamSha256 $inputFile }
+          finally { $inputFile.Dispose() }
         }
         $result.status = if ($result.sha256 -ceq $entry.sha256) { 'Verified' } else { 'Experimental' }
       }
