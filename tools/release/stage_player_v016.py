@@ -36,7 +36,8 @@ def copy_checked(source, target, expected):
 
 ENGINE_INPUTS = ("src/main", "build.gradle", "settings.gradle", "gradle")
 # Copied into the staged runtime as it is on disk, so it must be committed too.
-STAGED_SCRIPTS = ("tools/release/Launch-HDRelease.ps1",)
+STAGED_SCRIPTS = tuple("tools/release/" + name for name in (
+    "Launch-HDRelease.ps1", "Scenery-Configuration.ps1", "scenery-seed.json"))
 
 
 def jar_commit(jar):
@@ -51,7 +52,8 @@ def jar_commit(jar):
 
 def build_jar(jdk, commit):
     """A clean offline jar build of the committed sources; never reuses whatever jar happens to be on disk."""
-    environment = dict(os.environ, JAVA_HOME=str(jdk), GRADLE_USER_HOME=str(ENGINE.parent / ".gradle-user-home"))
+    environment = dict(os.environ, JAVA_HOME=str(jdk))
+    environment.setdefault("GRADLE_USER_HOME", str(ENGINE.parent / ".gradle-user-home"))
     subprocess.run([str(ENGINE / "gradlew.bat"), "-p", str(ENGINE), "--offline", "--no-daemon", "clean", "jar",
                     f"-PbuildCommit={commit}", "--console=plain"], cwd=ENGINE, env=environment, check=True)
     jar = ENGINE / "build" / "libs" / "lod-game-snapshot.jar"
@@ -115,6 +117,9 @@ def main():
     lock["classpath"][0].update(component=commit, file=name, path=name, bytes=(runtime / name).stat().st_size, sha256=sha(runtime / name))
     (runtime / "runtime-lock.json").write_text(json.dumps(lock, indent=2), encoding="utf-8", newline="\n")
     shutil.copyfile(ENGINE / "tools/release/Launch-HDRelease.ps1", runtime / "Launch-HDRelease.ps1")
+    for helper in ("Scenery-Configuration.ps1", "scenery-seed.json"):
+        source = ENGINE / "tools/release" / helper
+        copy_checked(source, runtime / helper, sha(source))
 
     launcher = f"""#requires -Version 5.1
 param([switch]$VerifyOnly, [switch]$Native)
