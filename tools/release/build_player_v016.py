@@ -19,8 +19,14 @@ SUMMARY = ('Recalibrated battle and field models for all nine playable character
            'walk and run corrections, and custom battle weapons.')
 
 
-def build(base_path, stage, output):
-    require(sha(base_path) == BASE_SHA, 'Expected the exact published Player v0.1.5-beta ZIP')
+def build(base_path, stage, output, *, scenery=False):
+    version, summary, base_sha, base_release = VERSION, SUMMARY, BASE_SHA, BASE_RELEASE
+    if scenery:
+        version = '0.1.7-beta'
+        summary = 'Optional offline field background configuration and preserved scenery preferences.'
+        base_sha = '4717d10e50852bcc77e75c0659d0b27683e975d35d6741f47158bb649970ca6d'
+        base_release = 'sc-hd-player-v0.1.6-beta'
+    require(sha(base_path) == base_sha, f'Expected the exact published {base_release} ZIP')
     require('severed_chains_windows' not in str(output.resolve()).casefold(), 'Refusing the protected installation')
     header = json.loads((stage / 'BUILD.json').read_bytes())
     commit = previous.git('rev-parse', '--verify', f"{header['engine']}^{{commit}}")
@@ -48,7 +54,7 @@ def build(base_path, stage, output):
 
     with zipfile.ZipFile(base_path) as base:
         index = json.loads(base.read('distribution-index.json'))
-        require(index['release'] == BASE_RELEASE, 'Unexpected base release')
+        require(index['release'] == base_release, 'Unexpected base release')
         rows = {row['path']: row for row in index['files']}
         old_lock = json.loads(base.read(previous.object_name(rows['runtime/runtime-lock.json']['sha256'])))
         del rows['runtime/' + old_lock['classpath'][0]['path']]
@@ -58,6 +64,11 @@ def build(base_path, stage, output):
         add('runtime/' + jar.name, jar, engine['sha256'])
         add('runtime/runtime-lock.json', lock_path, header['runtime_lock_sha256'])
         add('runtime/Launch-HDRelease.ps1', TOOL / 'Launch-HDRelease.ps1')
+        if scenery:
+            # Published updaters validate the old top-level allowlist before running the new manager.
+            for name in ('HD Backgrounds.cmd', 'Scenery-Configuration.ps1', 'SceneryInspect.java',
+                         'scenery-seed.json', 'Scenery-Configurator.ps1'):
+                add('runtime/' + name, TOOL / name)
         for entry in lock['classpath'][1:]:
             old = rows['runtime/' + entry['path']]
             require(old['sha256'] == entry['sha256'] and old['bytes'] == entry['bytes'], 'Staged dependency differs from base')
@@ -73,7 +84,7 @@ def build(base_path, stage, output):
         print(f"UNUSED_BASE_ASSETS={len(unused)} bytes={sum(row['bytes'] for row in unused)}")
         index.update(built_commit=commit, runtime_lock_sha256=header['runtime_lock_sha256'],
                      catalog_sha256=sha(CATALOG), files=list(rows.values()))
-        return previous.write_release(output, index, sources, base, VERSION, SUMMARY)
+        return previous.write_release(output, index, sources, base, version, summary)
 
 
 if __name__ == '__main__':
@@ -81,6 +92,7 @@ if __name__ == '__main__':
     parser.add_argument('base', type=Path)
     parser.add_argument('stage', type=Path)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--scenery', action='store_true', help='Build v0.1.7 from published v0.1.6 with the offline configurator')
     arguments = parser.parse_args()
-    package = build(arguments.base, arguments.stage, arguments.output)
+    package = build(arguments.base, arguments.stage, arguments.output, scenery=arguments.scenery)
     print(f'{package} ({package.stat().st_size:,} bytes)')

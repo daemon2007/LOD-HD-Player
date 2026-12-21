@@ -93,7 +93,22 @@ try {
     exit $LASTEXITCODE
   }
 
+  if ($Action -eq 'Backgrounds' -or ($Action -eq 'PlayHD' -and
+      (Test-Path -LiteralPath (Join-Path $root 'state/scenery.json')))) {
+    foreach ($tool in 'SceneryInspect.java','Scenery-Configuration.ps1','scenery-seed.json','Scenery-Configurator.ps1') {
+      $relative = "runtime/$tool"
+      $record = @($prior.Index.files | Where-Object path -CEQ $relative)
+      if (!$record.Count -and $Action -eq 'PlayHD') { continue }
+      if ($record.Count -ne 1 -or !(Test-Exact (Get-Member $root $relative) $record[0])) {
+        throw "Missing or modified scenery component: $tool. Run Repair."
+      }
+    }
+  }
   switch ($Action) {
+    'Backgrounds' {
+      $guard = Open-GameGuard $root
+      & (Get-Member $root 'runtime/Scenery-Configurator.ps1') -State (Join-Path $root 'state') -JavaHome (Get-Ordinary $receipt.java)
+    }
     { $_ -in 'Setup','Upgrade','Repair' } {
       $upgrading = $receipt -and $receipt.index -cne $indexPin
       if ($upgrading) {

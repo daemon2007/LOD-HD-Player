@@ -66,3 +66,8 @@ Use `Get-FileHash -Algorithm SHA256 -LiteralPath 'D:\Downloads\LOD-HD-Player-v0.
 </details>
 
 Diagnostics stay local. Report the release ID, scenario and steps to the HD project maintainer after reviewing your logs for private information. Read `runtime/notices` in the installed files for upstream license and attribution texts and the embedded third-party notices collected from the runtime dependencies.
+## Optional field backgrounds
+
+Open `runtime\HD Backgrounds.cmd` in your installed Player. Download the [4k mod from qmqz](https://drive.google.com/drive/folders/1CxU0UhbBCANn4AnsIKWYmYQwGX2cTgZl?usp=drive_link), extract it outside Player, then select its folder containing `mods`. Leave the pack in that folder. Copying these JARs to Player's ordinary mods folder can cause conflicts.
+
+Select locations and save. Play HD uses the selection offline. Play Native ignores it. Select Off to disable all backgrounds. The external pack has known seams in some areas. A changed JAR can run arbitrary Java code with your account's permissions. Only approve experimental versions from a source you trust.
