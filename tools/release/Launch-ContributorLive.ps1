@@ -78,6 +78,13 @@ function Get-SceneryArguments([string]$Folder, [string]$ProfileState, [string[]]
   }
   $external = Get-OrdinaryPath $Folder $true
   foreach ($other in $OtherRoots) { Assert-Disjoint $external $other }
+  function Format-SceneryPath([string]$Property, [string]$Value) {
+    if ($Value -match '[^\x20-\x7e]') {
+      $Value = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Value))
+      $Property = 'scenery.utf8.' + $Property
+    }
+    return '"-D' + $Property + '=' + $Value + '"'
+  }
   $argsOut = [Collections.Generic.List[string]]::new()
   foreach ($key in 'disc1','later','arena') {
     $prop = $settings.PSObject.Properties[$key]
@@ -87,7 +94,7 @@ function Get-SceneryArguments([string]$Folder, [string]$ProfileState, [string[]]
       throw "Expected a single directory name for $key in the scenery profile."
     }
     $path = Get-OrdinaryPath (Join-Path $external $leaf) $true
-    $argsOut.Add('"-D' + $key + '.textures=' + $path + '"')
+    $argsOut.Add((Format-SceneryPath ($key + '.textures') $path))
   }
   if ($settings.modules) {
     $ids = @()
@@ -121,7 +128,7 @@ function Get-SceneryArguments([string]$Folder, [string]$ProfileState, [string[]]
         }
       }
       $ids += $id
-      $argsOut.Add('"-Dscenery.module.' + $id + '=' + $file + '"')
+      $argsOut.Add((Format-SceneryPath ('scenery.module.' + $id) $file))
     }
     $argsOut.Add('"-Dscenery.managed=' + ($ids -join ',') + '"')
   }
@@ -320,7 +327,7 @@ try {
       $start.EnvironmentVariables['TMP'] = $(if ($externalTemp) { $externalTemp } else { $temp })
       $start.Arguments = '@' + $argfile
       if ($SceneryPack -or (!$Native -and !$VerifyOnly)) {
-        # Use Windows Unicode process arguments for paths. Keep the generated argfile ASCII.
+        # Keep both the process arguments and generated argfile ASCII on Windows.
         $extra = @(Get-SceneryArguments $SceneryPack $stateRoot @($stateRoot,$sourceRoot,$root,$payloadRoot,$javaRoot) $Native.IsPresent)
         if ($extra.Count) { $start.Arguments = ($extra -join ' ') + ' ' + $start.Arguments }
       }

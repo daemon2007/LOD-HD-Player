@@ -16,6 +16,23 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SceneryModsTest {
+  @Test void unicodeTextureRootSurvivesWindowsCodePage() {
+    final String key = "disc1.textures";
+    final String encoded = "scenery.utf8." + key;
+    final String original = System.clearProperty(key);
+    final String previous = System.setProperty(encoded, "6LOH5qC8");
+    try {
+      SceneryMods.fromLauncher();
+      assertEquals("\u8cc7\u683c", System.getProperty(key));
+      assertNull(System.getProperty(encoded));
+    } finally {
+      System.clearProperty(key);
+      System.clearProperty(encoded);
+      if(original != null) System.setProperty(key, original);
+      if(previous != null) System.setProperty(encoded, previous);
+    }
+  }
+
   private final SceneryMods plain = new SceneryMods(Map.of());
   private final SceneryMods scenery = new SceneryMods(Map.of("extra", Path.of("example.jar")));
 
