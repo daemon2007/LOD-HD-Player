@@ -712,6 +712,14 @@
     "builtinfield.miranda.assets": {
       "kind": "path",
       "value": "assets/p086/runtime-rig-v4"
+    },
+    "fruegel.field": {
+      "kind": "scalar",
+      "value": "true"
+    },
+    "fruegel.assets": {
+      "kind": "path",
+      "value": "assets/p220/native-field-runtime-v2"
     }
   },
   "removed_masters": [
@@ -760,7 +768,8 @@
     "roseField.source",
     "albertField.source",
     "fieldparty.lloydCloakedSource",
-    "feyrbrand.master"
+    "feyrbrand.master",
+    "fruegel.source"
   ],
   "lineage": {
     "assets/p003/native-bind-v2": "8e8c8e0381fbf64b5e1ed60ad46a794f03f4aa82340e4b38a3a8eb8b61080942",
@@ -817,7 +826,9 @@
     "assets/p186/albert-field-assets-cut11-approved-wait": "59422ba24704459ad0b6e84311a076320d276440e95b25fa6afde545b19c3b8e",
     "assets/p187/albert-field-assets-armed": "59422ba24704459ad0b6e84311a076320d276440e95b25fa6afde545b19c3b8e",
     "assets/p212/runtime-rig-v3": "86a85a3b9b72aa89e2d5f37d95448db80c8df0b208a8891bfc7887ad36485a39",
-    "assets/p215/feyrbrand-assets-v1": "03618ae99e890ad8a1ade343e56b7442a585e4e01b380b8295abfcd679712db6"
+    "assets/p215/feyrbrand-assets-v1": "03618ae99e890ad8a1ade343e56b7442a585e4e01b380b8295abfcd679712db6",
+    "assets/p220/native-field-runtime-v2/fruegelFieldArmed": "34ca13baf42db31cfbf9eda589f06bbcd6a9002eb3329b0dec085f7af9c172aa",
+    "assets/p220/native-field-runtime-v2/fruegelFieldUnarmed": "34ca13baf42db31cfbf9eda589f06bbcd6a9002eb3329b0dec085f7af9c172aa"
   },
   "assets": {
     "assets/p003/native-bind-v2/authored-source.npz": "fa27d8f6848052459a59ed9524cf9b09bbea738b48c9d4727cf088d2f028969b",
@@ -1726,7 +1737,21 @@
     "assets/p219/battle-rig-v2/manifest.json": "667fa47ac11db872d4b533491fb1ce52b8e95bbb3c872dca0612a2cbe7019439",
     "assets/p219/battle-rig-v2/mesh.trls": "46a34be399e1b6f6f271c8fae2da68abf22e7e2ab432a6e745a5c426de2a4057",
     "assets/p219/battle-rig-v2/native-weights.bin": "4899012482aeaa5486b6188b54d24f254dccd8be42ae6aaa143df4fe02bd7b7c",
-    "assets/p219/battle-rig-v2/weight-derivative.json": "1153b0715b650b89e6be1bf60eee8757c517ff9d77d585b6dc54463f69b9cd6a"
+    "assets/p219/battle-rig-v2/weight-derivative.json": "1153b0715b650b89e6be1bf60eee8757c517ff9d77d585b6dc54463f69b9cd6a",
+    "assets/p220/native-field-runtime-v2/fruegelFieldArmed/basecolor.png": "71bb651fd50b431400b9671f5b0de38daea8e334ef6e79211f9924fab758165d",
+    "assets/p220/native-field-runtime-v2/fruegelFieldArmed/bind.json": "9e8932cb9f52c839f79ab193b59e416017a01c2cb070554f4ed74bbd1dde5ba9",
+    "assets/p220/native-field-runtime-v2/fruegelFieldArmed/club/attach.json": "57051ec87290316192e7682686c758716272d6f62413636e95dddbe875cbb7f9",
+    "assets/p220/native-field-runtime-v2/fruegelFieldArmed/club/basecolor.png": "2478d7d1b1a39b9ba62f4ef17c9bd940c559ef6714fae6e495d37604ddc6acad",
+    "assets/p220/native-field-runtime-v2/fruegelFieldArmed/club/manifest.json": "607e152a9bc82acedfa8f78ce492d36f1d393e2e839456265f131bc71475044c",
+    "assets/p220/native-field-runtime-v2/fruegelFieldArmed/club/mesh.trls": "6e4e6c98638e23b795b2b286f67e3d803d190e015c4cebbaf129292fe1acdbd5",
+    "assets/p220/native-field-runtime-v2/fruegelFieldArmed/manifest.json": "272dd707ce9949a8b2030cf5535b372250ef643df0dbc534c1a8ccd1d8d4dea8",
+    "assets/p220/native-field-runtime-v2/fruegelFieldArmed/mesh.trls": "dab41779e99d4a87e2e7209fd0ea5bdf483a326a99525f86c870fb7fb5b664ca",
+    "assets/p220/native-field-runtime-v2/fruegelFieldArmed/native-weights.bin": "b3521c13a1ba6f49ab12486c51abb7d6f906e52e5c3a42a0ad534fb476abe947",
+    "assets/p220/native-field-runtime-v2/fruegelFieldUnarmed/basecolor.png": "71bb651fd50b431400b9671f5b0de38daea8e334ef6e79211f9924fab758165d",
+    "assets/p220/native-field-runtime-v2/fruegelFieldUnarmed/bind.json": "df56bf73f20f3ffcc34dd62ba337b8d7c9d7416d32a0caf3f5a43bfc875d835c",
+    "assets/p220/native-field-runtime-v2/fruegelFieldUnarmed/manifest.json": "384de231d4fc988cc04449533ce21b9140d8e09e29849d96b1df71f493f1a1a4",
+    "assets/p220/native-field-runtime-v2/fruegelFieldUnarmed/mesh.trls": "dab41779e99d4a87e2e7209fd0ea5bdf483a326a99525f86c870fb7fb5b664ca",
+    "assets/p220/native-field-runtime-v2/fruegelFieldUnarmed/native-weights.bin": "b3521c13a1ba6f49ab12486c51abb7d6f906e52e5c3a42a0ad534fb476abe947"
   },
   "state_files": {
     "gamecontrollerdb.txt": "42288f11f217ff3b8b296ae5d5d6231eb9ecb9c5e49453ece6bff5fe3f79f692",

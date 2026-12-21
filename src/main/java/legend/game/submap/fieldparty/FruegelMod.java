@@ -1,5 +1,6 @@
 package legend.game.submap.fieldparty;
 
+import legend.game.release.ReleaseRuntime;
 import legend.game.unpacker.DevelopmentAssetSource;
 
 import com.google.gson.JsonParser;
@@ -176,9 +177,22 @@ public final class FruegelMod {
     }
   }
 
+  static Path resolveAssetsRoot(final String variant) {
+    final String root = System.getProperty("fruegel.assets");
+    if(root == null || root.isBlank()) throw new IllegalStateException("Missing fruegel.assets");
+    return Path.of(root, variant);
+  }
+
+  static Path resolveSource() {
+    if(ReleaseRuntime.enabled()) return null;
+    final String source = System.getProperty("fruegel.source");
+    if(source == null || source.isBlank()) throw new IllegalStateException("Missing fruegel.source");
+    return Path.of(source);
+  }
+
   private Owner create(Target target, Model124 model, SubmapObject210 actor) throws Exception {
-    var root = Path.of(System.getProperty("fruegel.assets", ""), target.spec.name());
-    var body = new FieldPartyModel(root, Path.of(System.getProperty("fruegel.source", "")), target.spec);
+    var root = resolveAssetsRoot(target.spec.name());
+    var body = new FieldPartyModel(root, resolveSource(), target.spec);
     try {
       if(!target.armed()) return new Owner(target, model, actor, body, null);
       var clip = JsonParser.parseString(Files.readString(root.resolve("bind.json"))).getAsJsonObject();

@@ -20,7 +20,7 @@ WORKSPACE = ENGINE.parents[1]
 BASE = WORKSPACE / "tmp" / "v033-qual-companion" / "player-v015"
 OUT = WORKSPACE / "tmp" / "v016-test-build"
 # Derivative folder names promoted since v0.1.5.
-PROMOTED = ("battle-rig-v2", "runtime-rig-v4")
+PROMOTED = ("battle-rig-v2", "runtime-rig-v4", "native-field-runtime-v2")
 
 
 def sha(path):
@@ -64,8 +64,9 @@ def promoted_files():
     found = {}
     for folder in (WORKSPACE / "AI_Models").rglob("*"):
         if folder.is_dir() and folder.name in PROMOTED:
-            for path in folder.iterdir():
-                found[(folder.name, path.name, sha(path))] = path
+            for path in folder.rglob("*"):
+                if path.is_file():
+                    found[(path.parent.name, path.name, sha(path))] = path
     return found
 
 
