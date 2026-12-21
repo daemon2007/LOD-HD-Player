@@ -46,12 +46,45 @@ function Get-OrdinaryPath([string]$InputPath, [bool]$Directory) {
 }
 
 function Get-SceneryArguments([string]$Folder, [string]$ProfileState, [string[]]$OtherRoots, [bool]$IsNative) {
-  if ($IsNative) { throw '-SceneryPack requires HD mode.' }
+  if ($IsNative) {
+    if ($Folder) { throw '-SceneryPack requires HD mode.' }
+    return
+  }
+  $candidate = Join-Path $ProfileState 'scenery.json'
+  if (!$Folder -and !(Test-Path -LiteralPath $candidate)) { return }
+  # A local profile maps provider-specific subdirectories without redistributing provider data.
+  $profile = Get-OrdinaryPath $candidate $false
+  $json = [IO.File]::ReadAllText($profile, [Text.UTF8Encoding]::new($false,$true))
+  if ($json.TrimStart() -notmatch '^\{') { throw 'Invalid scenery profile. Expected a JSON object.' }
+  $settings = $json | ConvertFrom-Json
+  if ($settings.PSObject.Properties['schemaVersion']) {
+    if ($settings.schemaVersion -isnot [long] -and $settings.schemaVersion -isnot [int] -or $settings.schemaVersion -ne 2) {
+      throw 'Unsupported scenery profile version.'
+    }
+    if ($settings.enabled -isnot [bool]) { throw 'Invalid scenery enabled flag.' }
+    if (!$settings.enabled) { return }
+    if (!$Folder) {
+      if ($settings.packRoot -isnot [string] -or $settings.packRoot -notmatch '^[a-z]:[\\/]') {
+        throw 'Select an absolute local scenery pack path.'
+      }
+      $Folder = $settings.packRoot
+    }
+    if ($settings.modules -or $settings.PSObject.Properties['arena']) {
+      throw 'This profile needs a compatible field scenery catalog.'
+    }
+  } elseif (!$Folder) {
+    # Legacy profiles are opt-in through -SceneryPack only.
+    return
+  }
   $external = Get-OrdinaryPath $Folder $true
   foreach ($other in $OtherRoots) { Assert-Disjoint $external $other }
-  # A local profile maps provider-specific subdirectories without redistributing provider data.
-  $profile = Get-OrdinaryPath (Join-Path $ProfileState 'scenery.json') $false
-  $settings = Get-Content -Raw -Encoding UTF8 -LiteralPath $profile | ConvertFrom-Json
+  function Format-SceneryPath([string]$Property, [string]$Value) {
+    if ($Value -match '[^\x20-\x7e]') {
+      $Value = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Value))
+      $Property = 'scenery.utf8.' + $Property
+    }
+    return '"-D' + $Property + '=' + $Value + '"'
+  }
   $argsOut = [Collections.Generic.List[string]]::new()
   foreach ($key in 'disc1','later','arena') {
     $prop = $settings.PSObject.Properties[$key]
@@ -61,7 +94,7 @@ function Get-SceneryArguments([string]$Folder, [string]$ProfileState, [string[]]
       throw "Expected a single directory name for $key in the scenery profile."
     }
     $path = Get-OrdinaryPath (Join-Path $external $leaf) $true
-    $argsOut.Add('"-D' + $key + '.textures=' + $path + '"')
+    $argsOut.Add((Format-SceneryPath ($key + '.textures') $path))
   }
   if ($settings.modules) {
     $ids = @()
@@ -95,7 +128,7 @@ function Get-SceneryArguments([string]$Folder, [string]$ProfileState, [string[]]
         }
       }
       $ids += $id
-      $argsOut.Add('"-Dscenery.module.' + $id + '=' + $file + '"')
+      $argsOut.Add((Format-SceneryPath ('scenery.module.' + $id) $file))
     }
     $argsOut.Add('"-Dscenery.managed=' + ($ids -join ',') + '"')
   }
@@ -293,10 +326,10 @@ try {
       $start.EnvironmentVariables['TEMP'] = $(if ($externalTemp) { $externalTemp } else { $temp })
       $start.EnvironmentVariables['TMP'] = $(if ($externalTemp) { $externalTemp } else { $temp })
       $start.Arguments = '@' + $argfile
-      if ($SceneryPack) {
-        # Use Windows Unicode process arguments for paths. Keep the generated argfile ASCII.
+      if ($SceneryPack -or (!$Native -and !$VerifyOnly)) {
+        # Keep both the process arguments and generated argfile ASCII on Windows.
         $extra = @(Get-SceneryArguments $SceneryPack $stateRoot @($stateRoot,$sourceRoot,$root,$payloadRoot,$javaRoot) $Native.IsPresent)
-        $start.Arguments = ($extra -join ' ') + ' ' + $start.Arguments
+        if ($extra.Count) { $start.Arguments = ($extra -join ' ') + ' ' + $start.Arguments }
       }
       $process = [Diagnostics.Process]::Start($start)
       try { $process.WaitForExit(); $exitCode = $process.ExitCode } finally { $process.Dispose() }

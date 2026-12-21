@@ -11,6 +11,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.HashMap;
+import java.util.Base64;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
@@ -30,6 +31,9 @@ final class SceneryMods {
   }
 
   static SceneryMods fromLauncher() {
+    for(final String key : new String[]{"disc1.textures", "later.textures", "arena.textures"}) {
+      restorePath(key);
+    }
     final Map<String, Path> sources = new HashMap<>();
     final String ids = System.getProperty("scenery.managed", "");
     if(!ids.isEmpty()) {
@@ -37,10 +41,22 @@ final class SceneryMods {
         if(!id.matches("[a-z][a-z0-9_]*") || sources.containsKey(id)) {
           throw new IllegalArgumentException("Invalid managed scenery ID");
         }
-        sources.put(id, Path.of(System.getProperty("scenery.module." + id)));
+        final String key = "scenery.module." + id;
+        restorePath(key);
+        sources.put(id, Path.of(System.getProperty(key)));
       }
     }
     return new SceneryMods(sources);
+  }
+
+  private static void restorePath(final String key) {
+    final String encoded = System.clearProperty("scenery.utf8." + key);
+    if(encoded != null) {
+      if(System.getProperty(key) != null) {
+        throw new IllegalArgumentException("Ambiguous scenery property: " + key);
+      }
+      System.setProperty(key, new String(Base64.getDecoder().decode(encoded), StandardCharsets.UTF_8));
+    }
   }
 
   // The mod loader clears its registry on every findMods call. Give it a single per-process

@@ -34,6 +34,20 @@ if ($Case -in 'managed','duplicate','traversal','hash-match','hash-mismatch','ha
   $profile | Add-Member -MemberType NoteProperty -Name modules -Value $selection
   $profile | ConvertTo-Json -Depth 4 | Set-Content $path -Encoding UTF8
 }
+if ($Case -like 'profile-*') {
+  $path = Join-Path $state 'scenery.json'
+  $profile = @{schemaVersion=2;enabled=$true;packRoot=$external;disc1='one'}
+  switch ($Case) {
+    'profile-disabled' { $profile.enabled=$false; $profile.packRoot='missing' }
+    'profile-version' { $profile.schemaVersion=3 }
+    'profile-override' { $profile.packRoot='missing' }
+    'profile-flag' { $profile.enabled='false' }
+    'profile-relative' { $profile.packRoot='relative' }
+  }
+  $profile | ConvertTo-Json | Set-Content $path -Encoding UTF8
+  if ($Case -in 'profile-native','profile-verify','profile-bad') { '[]' | Set-Content $path -Encoding UTF8 }
+  if ($Case -eq 'profile-missing') { [IO.File]::Delete($path) }
+}
 if ($Case -eq 'junction') {
   $link = Join-Path $Fixture 'linked'
   [void](New-Item -ItemType Junction -Path $link -Target $external)
@@ -51,16 +65,28 @@ try {
     }
     $start = [pscustomobject]@{Arguments=''}
     $argfile = 'baseline.args'
-    $SceneryPack = if ($Case -ne 'omitted') { $external }
+    $SceneryPack = if (($Case -ne 'omitted' -and $Case -notlike 'profile-*') -or $Case -eq 'profile-override') { $external }
+    $extract = $false
+    $VerifyOnly = $Case -eq 'profile-verify'
     $stateRoot = $sourceRoot = $root = $payloadRoot = $javaRoot = $state
     if ($Case -eq 'overlap') { $sourceRoot = $Fixture }
-    [switch]$Native = $Case -eq 'native'
-    $block = $tree.FindAll({param($n) $n -is [Management.Automation.Language.IfStatementAst] -and $n.Extent.Text.StartsWith('if ($SceneryPack)')},$true)
+    [switch]$Native = $Case -in 'native','profile-native'
+    $block = $tree.FindAll({param($n) $n -is [Management.Automation.Language.IfStatementAst] -and $n.Extent.Text.StartsWith('if ($SceneryPack -or ')},$true)
     if ($block.Count -ne 1) { throw 'Expected a single scenery launch branch.' }
     $start.Arguments = '@' + $argfile
     $failure = $null
     try { . ([scriptblock]::Create($block[0].Extent.Text)) } catch { $failure = $_ }
-    if ($Case -in 'valid','omitted','managed','hash-match','disc1-only','modules-only') {
+    if ($Case -like 'profile-*') {
+      $pattern = @{'profile-bad'='Invalid scenery profile';'profile-version'='Unsupported scenery';'profile-flag'='enabled flag';'profile-relative'='absolute local'}[$Case]
+      if ($pattern) {
+        if (!$failure -or $failure.Exception.Message -notmatch $pattern) { throw "Wrong rejection for $name $failure" }
+        continue
+      }
+      if ($failure) { throw $failure }
+      $expected = '@baseline.args'
+      if ($Case -in 'profile-enabled','profile-override') { $expected = ('"-Ddisc1.textures={0}\one" ' -f $external) + $expected }
+      if ($start.Arguments -cne $expected) { throw "Unexpected remembered profile arguments for $name" }
+    } elseif ($Case -in 'valid','omitted','managed','hash-match','disc1-only','modules-only') {
       if ($failure) { throw $failure }
       $expected = '@baseline.args'
       if ($Case -in 'managed','hash-match','modules-only') {
