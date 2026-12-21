@@ -7,7 +7,9 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static legend.game.release.ReleaseFiles.require;
@@ -45,11 +47,13 @@ final class RetailAudio {
 
   /** Collects the first structural problem without rejecting it, because an exact reference match needs no further check. */
   static final class Structure {
+    private final String name;
     private final Expected expected;
     private int packets;
     private String problem;
 
-    Structure(final Expected expected) {
+    Structure(final String name, final Expected expected) {
+      this.name = name;
       this.expected = expected;
     }
 
@@ -87,12 +91,27 @@ final class RetailAudio {
         return count == 1 && granule == 0 && this.head(data) ? null : "Unexpected Opus header";
       }
       if(index == 1) {
-        return count == 1 && granule == 0 && data.length >= 16
-            && new String(data, 0, 8, StandardCharsets.US_ASCII).equals("OpusTags") ? null : "Unexpected Opus tags";
+        final List<String> comments = count == 1 && granule == 0 ? comments(data) : null;
+        return comments == null ? "Invalid Opus tags" : this.sameTrack(comments) ? null : "Different audio track";
       }
       this.packets += count;
       final int full = Math.min((index - 1) * PAGE_PACKETS, this.expected.packets());
       return this.packets == full && granule == (long)full * PACKET_SAMPLES ? null : "Unexpected audio length at page " + index;
+    }
+
+    /** The unpacker names track file N.opus of an archive as album=archive and tracknumber=N+1. */
+    private boolean sameTrack(final List<String> comments) {
+      final int slash = this.name.lastIndexOf('/');
+      final String track = "tracknumber=";
+      final int number = Integer.parseInt(this.name.substring(slash + 1, this.name.length() - ".opus".length())) + 1;
+      return comments.contains("album=" + this.name.substring(0, slash)) && comments.stream().anyMatch(comment -> {
+        try {
+          // Older extractions can use the digits of the player's language, which parseInt accepts.
+          return comment.startsWith(track) && Integer.parseInt(comment.substring(track.length())) == number;
+        } catch(final NumberFormatException e) {
+          return false;
+        }
+      });
     }
 
     private boolean head(final byte[] data) {
@@ -103,6 +122,43 @@ final class RetailAudio {
       return data[8] == 1 && data[9] == this.expected.channels() && fields.getShort(10) == PRE_SKIP
           && fields.getInt(12) == SOURCE_RATE && fields.getShort(16) == 0 && data[18] == 0;
     }
+  }
+
+  /** Returns null if the lengths in the comment header are wrong, because the game cannot open such a file (RFC 7845, section 5.2). */
+  private static List<String> comments(final byte[] data) {
+    if(data.length < 16 || !new String(data, 0, 8, StandardCharsets.US_ASCII).equals("OpusTags")) {
+      return null;
+    }
+    final ByteBuffer fields = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).position(8);
+    if(text(fields) == null || fields.remaining() < 4) {
+      return null;
+    }
+    final int count = fields.getInt();
+    if(count < 0 || count > fields.remaining() / 4) {
+      return null;
+    }
+    final List<String> comments = new ArrayList<>();
+    for(int comment = 0; comment < count; comment++) {
+      final String value = text(fields);
+      if(value == null) {
+        return null;
+      }
+      comments.add(value);
+    }
+    return fields.hasRemaining() ? null : comments;
+  }
+
+  private static String text(final ByteBuffer fields) {
+    if(fields.remaining() < 4) {
+      return null;
+    }
+    final int length = fields.getInt();
+    if(length < 0 || length > fields.remaining()) {
+      return null;
+    }
+    final byte[] value = new byte[length];
+    fields.get(value);
+    return new String(value, StandardCharsets.UTF_8);
   }
 
   /** The unpacker writes one 20 ms frame per packet (RFC 6716, section 3.1). */

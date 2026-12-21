@@ -131,7 +131,7 @@ final class RetailNativeProfile {
         checksum = ReleaseFiles.sha256(entry.path());
       } else {
         try(final var input = new BufferedInputStream(Files.newInputStream(entry.path(), LinkOption.NOFOLLOW_LINKS))) {
-          if(!matchesReference(input, ogg.sha256(), ogg.pages(), ogg.expected())) {
+          if(!matchesReference(input, entry.name(), ogg.sha256(), ogg.pages(), ogg.expected())) {
             audioVariants++;
             // Every other file must still reproduce the reference tree exactly.
             referenceSize = ogg.expected().size();
@@ -167,8 +167,9 @@ final class RetailNativeProfile {
   }
 
   /** Returns false for a sound file that was encoded differently; throws if the file is damaged or has the wrong length. */
-  static boolean matchesReference(final InputStream input, final String sha256, final int pages, final RetailAudio.Expected expected) throws IOException {
-    final var structure = new RetailAudio.Structure(expected);
+  static boolean matchesReference(final InputStream input, final String name, final String sha256, final int pages,
+                                  final RetailAudio.Expected expected) throws IOException {
+    final var structure = new RetailAudio.Structure(name, expected);
     if(oggIdentity(input, pages, structure::page).equals(sha256)) {
       return true;
     }
