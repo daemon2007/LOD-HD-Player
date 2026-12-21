@@ -72,6 +72,17 @@ def render_manager(index_bytes, release):
         ("'sc-hd-content-addressed-v1' -or $value.release -cne $releaseId",
          "'sc-hd-content-addressed-v1' -or $value.release -cne $ExpectedRelease"),
         ("$entry.path -cnotmatch '^(runtime|state)/.+'", '!(Test-ManagedPath $entry.path)'),
+        # Older updaters validate runtime object paths before handing off to
+        # the new manager. Expand this one pinned destination before all
+        # collision, ownership, repair and upgrade checks, including receipts.
+        ('    Assert-Relative $entry.path', """    if ($entry.PSObject.Properties['installAs']) {
+      if ($entry.path -cne 'runtime/commands/backgrounds.cmd.txt' -or $entry.kind -cne 'object' -or
+          $entry.installAs -isnot [string] -or $entry.installAs -cne 'HD Backgrounds.cmd') {
+        throw 'Invalid installed command destination.'
+      }
+      $entry.path = 'HD Backgrounds.cmd'
+    }
+    Assert-Relative $entry.path"""),
     )
     for old, new in changes:
         require(common.count(old) == 1, f'Shared installer changed near {old!r}')
@@ -93,6 +104,12 @@ def write_release(output, index, sources, base, version, summary):
     asset = f'LOD-HD-Player-{tag}-win64.zip'
     index = dict(index, release=release)
     rows = index['files']
+    if any(row['path'] == 'runtime/HD Backgrounds.cmd' for row in rows):
+        command = wrapper('Backgrounds')
+        digest = sha(command)
+        rows.append(dict(path='runtime/commands/backgrounds.cmd.txt', installAs='HD Backgrounds.cmd',
+                         bytes=len(command), kind='object', sha256=digest))
+        sources[digest] = command
     for name, data in installed_front().items():
         digest = sha(data)
         rows.append(dict(path=name, bytes=len(data), kind='object', sha256=digest))

@@ -51,31 +51,57 @@ function Show-SceneryRecoveryPrompt([string]$Reason) {
     try {
       $form.Text = 'LOD HD Player  |  HD Backgrounds'
       $form.StartPosition = 'CenterScreen'
-      $form.ClientSize = [Drawing.Size]::new(520, 195)
+      $form.ClientSize = [Drawing.Size]::new(580, 166)
+      $form.AutoScaleMode = 'Dpi'
       $form.Font = [Drawing.Font]::new('Segoe UI', 9.5)
       $form.FormBorderStyle = 'FixedDialog'
       $form.MaximizeBox = $false
       $form.MinimizeBox = $false
       $form.TopMost = $true
       $label = [Windows.Forms.Label]::new()
-      $label.SetBounds(20, 18, 480, 100)
-      $label.Text = "Your saved HD Backgrounds profile could not be loaded:" + [Environment]::NewLine + [Environment]::NewLine +
-        $Message + [Environment]::NewLine + [Environment]::NewLine +
-        "Choose whether to play without backgrounds this session or open HD Backgrounds."
+      $label.SetBounds(18, 12, 546, 60)
+      $lead = if ($Message -match 'changed|conflicting|consent') { 'Check the background files before using them.' }
+        elseif ($Message -match 'cannot find path|does not exist') { "We can't find your backgrounds folder or a required file." }
+        else { "We couldn't load your HD backgrounds." }
+      $label.Text = $lead + [Environment]::NewLine +
+        'Your settings are unchanged. Play once without backgrounds or open settings to find the folder and check the files.'
       $form.Controls.Add($label)
+      $details = [Windows.Forms.TextBox]::new()
+      $details.SetBounds(18, 164, 544, 118)
+      $details.Multiline = $true
+      $details.ReadOnly = $true
+      $details.ScrollBars = 'Vertical'
+      $details.Text = $Message
+      $details.Visible = $false
+      $form.Controls.Add($details)
+      $toggle = [Windows.Forms.Button]::new()
+      $toggle.SetBounds(18, 76, 145, 30)
+      $toggle.Text = 'Show details'
+      $toggle.Add_Click({
+        if ($details.Visible) {
+          $details.Hide()
+          $toggle.Text = 'Show details'
+          $form.Height -= $details.Height + 12
+        } else {
+          $form.Height += $details.Height + 12
+          $details.Show()
+          $toggle.Text = 'Hide details'
+        }
+      })
+      $form.Controls.Add($toggle)
       $playBtn = [Windows.Forms.Button]::new()
-      $playBtn.Text = 'Play without backgrounds'
-      $playBtn.SetBounds(20, 140, 195, 34)
+      $playBtn.Text = 'Play once without backgrounds'
+      $playBtn.SetBounds(18, 114, 236, 36)
       $playBtn.Add_Click({ $script:choice = 'PlayWithoutBackgrounds'; $form.Close() })
       $form.Controls.Add($playBtn)
       $openBtn = [Windows.Forms.Button]::new()
-      $openBtn.Text = 'Open HD Backgrounds'
-      $openBtn.SetBounds(225, 140, 175, 34)
+      $openBtn.Text = 'Find folder / settings'
+      $openBtn.SetBounds(262, 114, 186, 36)
       $openBtn.Add_Click({ $script:choice = 'OpenConfigurator'; $form.Close() })
       $form.Controls.Add($openBtn)
       $cancelBtn = [Windows.Forms.Button]::new()
       $cancelBtn.Text = 'Cancel'
-      $cancelBtn.SetBounds(410, 140, 90, 34)
+      $cancelBtn.SetBounds(456, 114, 106, 36)
       $cancelBtn.DialogResult = 'Cancel'
       $form.CancelButton = $cancelBtn
       $form.Controls.Add($cancelBtn)

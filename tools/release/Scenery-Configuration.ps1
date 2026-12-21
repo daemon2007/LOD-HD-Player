@@ -1,5 +1,28 @@
 #requires -Version 5.1
 # Shared by the offline configurator and the HD launch path.
+function Resolve-SceneryPackInput([string]$Text) {
+  # Explorer's Copy as path includes quotes. Never normalize traversal first.
+  $candidate = $Text.Trim()
+  if ($candidate -match '^"([^"]+)"$') { $candidate=$Matches[1] }
+  if (!$candidate) { throw 'Paste the extracted pack folder or choose Browse.' }
+  $root = Resolve-SceneryPath $candidate $true
+  if ((Split-Path $root -Leaf) -in 'mods','Disc1-4K','Discs2-4-4K' -and
+      !(Test-Path -LiteralPath (Join-Path $root 'mods') -PathType Container)) {
+    throw "Choose the parent folder: $(Split-Path $root -Parent)"
+  }
+  return $root
+}
+
+function Get-ScenerySummary([int]$Count) {
+  if (!$Count) { return '0 selected - saving will turn backgrounds off.' }
+  return "$Count of 10 selected. Save to use these backgrounds in Play HD."
+}
+
+function Confirm-SceneryRescan([bool]$Dirty,[scriptblock]$Ask) {
+  if (!$Dirty) { return $true }
+  return (& $Ask 'Checking the folder again will discard your unsaved selections. Continue?')
+}
+
 function Resolve-SceneryPath([string]$Path,[bool]$Directory) {
   if ($Path -notmatch '^[A-Za-z]:[\\/]' -or $Path.Substring(2) -match '[:*?"<>|\x00-\x1f]' -or
       ($Path -split '[\\/]') -contains '..') { throw 'Select a local path without traversal.' }

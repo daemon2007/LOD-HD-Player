@@ -306,6 +306,9 @@ Check ((Read-Text $root 'state/gamecontrollerdb.txt') -ceq 'packaged controllers
 $saved = @(Get-ChildItem -LiteralPath (Join-Path $root '.hd-control/preserved') -Recurse -File -Filter 'log4j2.xml')
 Check ($saved.Count -eq 1 -and [IO.File]::ReadAllText($saved[0].FullName) -ceq 'edited logging') 'Edited state file was not preserved'
 Verify 'verify-v15'
+Check ((Read-Text $root 'HD Backgrounds.cmd').Contains('-Action Backgrounds')) 'Missing root backgrounds command after Update'
+Check ((Read-Text $root 'runtime/HD Backgrounds.cmd').Contains('-Action Backgrounds')) 'Missing compatibility command'
+Check (((Read-Text $root '.hd-control/active.json') | ConvertFrom-Json).owned -ccontains 'HD Backgrounds.cmd') 'Root command not owned'
 Pass 'Update.cmd v0.1.4 to v0.1.5, replacement/removal, preserved edits and player state'
 
 $backup = Join-Path $root '.hd-control/saves-before-first-upgrade'
@@ -345,5 +348,18 @@ $null = Invoke-Case 'reinstall-after-save-copy' $setup ($prereqs + @('-InstallRo
 Check ((Read-Text $oldCustom 'state/saves/Old Campaign/start.dsav') -ceq 'new save progress') 'Reinstall recopied old saves'
 Verify 'verify-legacy-reinstall' $oldCustom
 Pass 'Reinstall after upgrading a legacy receipt preserves one-time save import'
+
+$fresh = Join-Path $Scratch 'background command'
+$media15 = Join-Path $Scratch 'media15'
+$null = Invoke-Case 'setup-backgrounds' (Join-Path $media15 'Setup.cmd') ($prereqs + @('-InstallRoot',$fresh)) 0 'N'
+$commandPath = Join-Path $fresh 'HD Backgrounds.cmd'
+$original = Get-FileHash -LiteralPath $commandPath
+[IO.File]::Move($commandPath,(Join-Path $Scratch 'withheld-command.txt'))
+$null = Invoke-Case 'repair-backgrounds' $winps @('-NoProfile','-ExecutionPolicy','Bypass','-File',
+  (Join-Path $media15 'Release-Manager.ps1'),'-Action','Repair','-InstallRoot',$fresh)
+Check ((Get-FileHash -LiteralPath $commandPath).Hash -ceq $original.Hash) 'Repair did not restore the exact root command'
+$null = Invoke-Case 'uninstall-backgrounds' (Join-Path $fresh 'Uninstall.cmd') @()
+Check (!(Test-Path -LiteralPath $commandPath) -and !(Test-Path -LiteralPath (Join-Path $fresh 'runtime/HD Backgrounds.cmd'))) 'Uninstall left commands behind'
+Pass 'Background commands registered for fresh install, Update, Repair and Uninstall'
 
 Write-Host "UPDATER_LIFECYCLE=$script:passed passed, 0 failed, 0 skipped"

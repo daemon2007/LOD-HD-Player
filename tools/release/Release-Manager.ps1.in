@@ -438,7 +438,7 @@ try {
     $receipt = Get-InstallationRecord $activePath
     $preflightReceipt = $receipt | ConvertTo-Json -Compress -Depth 12
     if ($Action -eq 'Repair' -and !$receipt) { throw 'Run Setup to resume an incomplete installation.' }
-    if (!$LocalSupport -and !$receipt) { $LocalSupport = Read-RequiredPath 'Folder containing Severed Chains 3.0.0' }
+    if (!$LocalSupport -and !$receipt) { $LocalSupport = Read-RequiredPath 'Severed Chains 3.0.0 folder containing gfx (not the files subfolder)' }
     $support = if ($LocalSupport) { Get-Ordinary $LocalSupport } else { '' }
     if ($support) {
       Assert-Separate $root $support

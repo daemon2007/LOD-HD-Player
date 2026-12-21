@@ -76,18 +76,24 @@ if ($Case -like 'v2-*') {
   $jarSha = (Get-FileHash -LiteralPath $jarPath -Algorithm SHA256).Hash.ToLowerInvariant()
   $seedPath = Join-Path (Split-Path $PSScriptRoot) 'scenery-seed.json'
   $seedObj = Get-Content -LiteralPath $seedPath -Raw | ConvertFrom-Json
-  if ($Case -in 'v2-verified','v2-changed','v2-native') {
+  if ($Case -in 'v2-verified','v2-changed','v2-native','v2-interactive-changed','v2-interactive-moved') {
     foreach ($m in $seedObj.modules) { if ($m.id -ceq 'seles_village') { $m.sha256 = $jarSha } }
   }
   $sceneryCatalogPath = Join-Path $Fixture 'fixture-seed.json'
   [IO.File]::WriteAllText($sceneryCatalogPath, ($seedObj | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
   $profSha = $jarSha
-  if ($Case -eq 'v2-changed') {
+  if ($Case -in 'v2-changed','v2-interactive-changed') {
     [IO.File]::WriteAllText((Join-Path $fixClasses 'extra.txt'), 'modified')
     & "$javaHomeDir/bin/jar.exe" uf $jarPath -C $fixClasses extra.txt
     if ($LASTEXITCODE) { throw 'Failed to update fixture mod' }
   }
   $packForProfile = if ($Case -in 'v2-interactive-play','v2-interactive-open','v2-missing-unattended') { Join-Path $Fixture 'missing-pack' } else { $external }
+  if ($Case -eq 'v2-interactive-cancel') { $packForProfile = Join-Path $Fixture 'absent' }
+  if ($Case -eq 'v2-interactive-long') { $packForProfile = Join-Path $Fixture ('very long folder ' * 8 + 'missing') }
+  if ($Case -eq 'v2-interactive-moved') {
+    $moved = Join-Path $Fixture 'moved pack'
+    [IO.Directory]::Move($external,$moved)
+  }
   $v2Profile = @{
     schemaVersion = 2
     enabled = $true
@@ -106,7 +112,7 @@ if ($Case -eq 'missing') { $external = Join-Path $Fixture 'absent' }
 $oldUnattended = $env:LOD_HD_UNATTENDED
 try {
   foreach ($name in 'Launch-HDRelease.ps1','Launch-ContributorLive.ps1') {
-    if ($Case -in 'v2-interactive-play','v2-interactive-open','v2-missing-unattended' -and $name -ne 'Launch-HDRelease.ps1') { continue }
+    if (($Case -like 'v2-interactive-*' -or $Case -eq 'v2-missing-unattended') -and $name -ne 'Launch-HDRelease.ps1') { continue }
     $path = Join-Path (Split-Path $PSScriptRoot) $name
     $tokens = $errors = $null
     $tree = [Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
@@ -129,13 +135,38 @@ try {
     $sceneryLocks = [Collections.Generic.List[IO.FileStream]]::new()
     $EngineJar = $sceneryInspectorCp
     if ($Case -like 'v2-*') {
-      if ($Case -in 'v2-interactive-play','v2-interactive-open') {
+      if ($Case -like 'v2-interactive-*') {
         $env:LOD_HD_UNATTENDED = $null
+        $profileFile = Join-Path $state 'scenery.json'
+        $before = (Get-FileHash $profileFile).Hash
         $chosen = if ($Case -eq 'v2-interactive-play') { 'PlayWithoutBackgrounds' } else { 'OpenConfigurator' }
+        if ($Case -in 'v2-interactive-cancel','v2-interactive-long') { $chosen='Cancel' }
         $promptCalled = $false
-        $sceneryPromptHandler = { param($reason) $script:promptCalled = $true; return $chosen }
+        $sceneryPromptHandler = {
+          param($reason)
+          $script:promptCalled = $true
+          if ($Case -eq 'v2-interactive-changed' -and $reason -notmatch 'changed') { throw $reason }
+          if ($Case -eq 'v2-interactive-long') {
+            if (!$reason.Contains($packForProfile)) { throw "Lost path: $reason" }
+            # Exercise the real dialog construction without showing a modal window in CI.
+            $dialog = $tree.Find({param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq '$dialogScript'},$true)
+            $body = $dialog.Right.Extent.Text
+            $inspect = 'if ($details.Text -cne $Message -or !$details.ReadOnly -or !$details.Multiline -or $details.ScrollBars -ne "Vertical" -or $label.Text.Contains($Message) -or $form.CancelButton -ne $cancelBtn) { throw "Unsafe recovery layout" }'
+            if (!$body.Contains('[void]$form.ShowDialog()')) { throw 'Missing recovery dialog' }
+            $probe = & ([scriptblock]::Create($body.Replace('[void]$form.ShowDialog()', $inspect)))
+            if ((& $probe $reason) -ne 'Cancel') { throw 'Unexpected default choice' }
+          }
+          return $chosen
+        }
         $plan = Resolve-SceneryLaunch $SceneryPack $stateRoot @($stateRoot,$sourceRoot,$root,$payloadRoot,$javaRoot) $false $true $sceneryLocks $sceneryInspectorCp $sceneryCatalogPath $sceneryPromptHandler
         if (!$script:promptCalled) { throw 'Expected interactive prompt' }
+        if ((Get-FileHash $profileFile).Hash -cne $before) { throw 'Recovery altered the saved profile' }
+        if ($chosen -ne 'PlayWithoutBackgrounds' -and ($plan.Action -ne $chosen -or $plan.Args.Count)) { throw 'Unexpected recovery decision' }
+        if ($Case -eq 'v2-interactive-moved') {
+          . $helperPath
+          $restored = Get-ScenerySelection $v2Profile $moved $state $javaHomeDir $null $sceneryInspectorCp $sceneryCatalogPath
+          if ($restored.modules.Count -ne 1) { throw 'Could not reselect moved pack' }
+        }
         if ($sceneryLocks.Count -ne 0) { throw 'Expected locks disposed after interactive fallback' }
         if ($Case -eq 'v2-interactive-play' -and ($plan.Action -ne 'Launch' -or $plan.Args.Count -ne 0)) { throw "Unexpected play fallback: $($plan | ConvertTo-Json -Compress)" }
         if ($Case -eq 'v2-interactive-open' -and $plan.Action -ne 'OpenConfigurator') { throw "Unexpected open action: $($plan | ConvertTo-Json -Compress)" }
