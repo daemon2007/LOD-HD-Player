@@ -22,6 +22,7 @@ import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Consumer;
 
 import static legend.game.release.ReleaseFiles.require;
@@ -36,9 +37,15 @@ final class RetailNativeProfile {
   private final JsonObject expectedTree;
   private final Map<String, Ogg> audio = new HashMap<>();
 
-  private record Ogg(String sha256, int pages) { }
+  private record Ogg(String sha256, int pages, RetailAudio.Expected expected) { }
   private record Entry(Path path, String name, byte[] utf8, long size) { }
-  record Result(String sha256, int files, long bytes, long millis) { }
+  /** {@code sha256} is the reference tree; {@code audioVariants} counts sound audio files that this computer encoded differently. */
+  record Result(String sha256, int files, long bytes, long millis, int audioVariants) { }
+
+  @FunctionalInterface
+  interface PageCheck {
+    void page(int index, long granule, byte[] lacing, byte[] data);
+  }
 
   RetailNativeProfile(final byte[] encoded) throws IOException {
     require(ReleaseFiles.sha256(encoded).equals(PIN), "Untrusted retail native profile");
@@ -50,10 +57,12 @@ final class RetailNativeProfile {
     profile.getAsJsonArray("excluded_reference_archives").forEach(path -> exclusions.add(path.getAsString()));
     require(EXCLUDED.equals(exclusions) && profile.getAsJsonObject("exact_native_model").get(DART).getAsString().equals(DART_SHA),
         "Unexpected retail profile exclusions or native Dart identity");
+    final Map<String, RetailAudio.Expected> structures = RetailAudio.load(ReleaseRuntime.resource(RetailAudio.RESOURCE));
     profile.getAsJsonObject("ogg_paths").entrySet().forEach(entry -> {
       final var value = entry.getValue().getAsJsonObject();
-      this.audio.put(entry.getKey(), new Ogg(value.get("sha256").getAsString(), value.get("pages").getAsInt()));
+      this.audio.put(entry.getKey(), new Ogg(value.get("sha256").getAsString(), value.get("pages").getAsInt(), structures.get(entry.getKey())));
     });
+    require(structures.keySet().equals(this.audio.keySet()), "Retail audio profiles list different files");
     this.expectedTree = profile.getAsJsonObject("required_tree");
     require(this.audio.size() == 41 && this.expectedTree.get("files").getAsInt() == 114307, "Unexpected retail profile scope");
   }
@@ -102,31 +111,43 @@ final class RetailNativeProfile {
     });
     entries.sort((left, right) -> Arrays.compareUnsigned(left.utf8(), right.utf8()));
     final int count = this.expectedTree.get("files").getAsInt();
+    final Set<String> missingAudio = new TreeSet<>(this.audio.keySet());
+    entries.forEach(entry -> missingAudio.remove(entry.name()));
+    require(missingAudio.isEmpty(), "Missing converted audio: " + String.join(", ", missingAudio) + ". Extract your original discs again.");
     require(entries.size() == count, "Retail profile expects " + count + " required paths, found " + entries.size() + " in " + root);
     final var tree = ReleaseFiles.digest();
     final Set<String> seenOgg = new HashSet<>();
     long bytes = 0;
+    long referenceBytes = 0;
     int checked = 0;
+    int audioVariants = 0;
     long lastProgress = System.nanoTime();
     progress.accept("Original game resources: checking " + count + " required files.");
     for(final Entry entry : entries) {
       final Ogg ogg = this.audio.get(entry.name());
       final String checksum;
+      long referenceSize = entry.size();
       if(ogg == null) {
         checksum = ReleaseFiles.sha256(entry.path());
       } else {
         try(final var input = new BufferedInputStream(Files.newInputStream(entry.path(), LinkOption.NOFOLLOW_LINKS))) {
-          checksum = oggIdentity(input, ogg.pages());
-          require(checksum.equals(ogg.sha256()), "Canonical Ogg digest mismatch");
+          if(!matchesReference(input, entry.name(), ogg.sha256(), ogg.pages(), ogg.expected())) {
+            audioVariants++;
+            // Every other file must still reproduce the reference tree exactly.
+            referenceSize = ogg.expected().size();
+          }
         } catch(final IOException e) {
-          throw new IOException(entry.name() + ": " + e.getMessage(), e);
+          throw new IOException(entry.name() + ": " + e.getMessage()
+              + ". This converted audio file is damaged or incomplete. Extract your original discs again.", e);
         }
+        checksum = ogg.sha256();
         seenOgg.add(entry.name());
       }
       require(Files.size(entry.path()) == entry.size(), "Native data changed during verification: " + entry.path());
       tree.update(entry.utf8());
-      tree.update(("\t" + entry.size() + "\t" + checksum + "\n").getBytes(StandardCharsets.US_ASCII));
+      tree.update(("\t" + referenceSize + "\t" + checksum + "\n").getBytes(StandardCharsets.US_ASCII));
       bytes += entry.size();
+      referenceBytes += referenceSize;
       checked++;
       final long now = System.nanoTime();
       if(checked == count || now - lastProgress >= 5_000_000_000L) {
@@ -135,13 +156,32 @@ final class RetailNativeProfile {
       }
     }
     final String hash = HexFormat.of().formatHex(tree.digest());
-    require(seenOgg.equals(this.audio.keySet()) && bytes == this.expectedTree.get("bytes").getAsLong()
+    require(seenOgg.equals(this.audio.keySet()) && referenceBytes == this.expectedTree.get("bytes").getAsLong()
         && hash.equals(this.expectedTree.get("sha256").getAsString()),
         "Native data does not match the qualified retail profile (tree " + hash + "). Select the original, verified version-5 files root.");
-    return new Result(hash, count, bytes, (System.nanoTime() - start) / 1_000_000);
+    if(audioVariants != 0) {
+      progress.accept("Note: " + audioVariants + " of " + this.audio.size() + " converted audio files differ from the tested copy, "
+          + "but they are complete and undamaged. Some computers convert audio slightly differently. Continuing.");
+    }
+    return new Result(hash, count, bytes, (System.nanoTime() - start) / 1_000_000, audioVariants);
+  }
+
+  /** Returns false for a sound file that was encoded differently; throws if the file is damaged or has the wrong length. */
+  static boolean matchesReference(final InputStream input, final String name, final String sha256, final int pages,
+                                  final RetailAudio.Expected expected) throws IOException {
+    final var structure = new RetailAudio.Structure(name, expected);
+    if(oggIdentity(input, pages, structure::page).equals(sha256)) {
+      return true;
+    }
+    structure.requireSound();
+    return false;
   }
 
   static String oggIdentity(final InputStream input, final int expectedPages) throws IOException {
+    return oggIdentity(input, expectedPages, (index, granule, lacing, data) -> { });
+  }
+
+  private static String oggIdentity(final InputStream input, final int expectedPages, final PageCheck check) throws IOException {
     final var digest = ReleaseFiles.digest();
     int serial = 0;
     int pages = 0;
@@ -180,6 +220,7 @@ final class RetailNativeProfile {
       digest.update(header);
       digest.update(lacing);
       digest.update(packet);
+      check.page(pages, fields.getLong(6), lacing, packet);
       pages++;
     }
     require(pages != 0 && eos && pages == expectedPages, "Unexpected Ogg page count or missing final flag");
