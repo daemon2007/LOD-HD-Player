@@ -1,9 +1,17 @@
 # Player third-party source and notices
 
-The accepted archive contains the project engine and its pinned dependency classpath. Java 25 is separately supplied by the player. Use the [runtime dependency record of the v0.1.0-beta release](https://github.com/daemon2007/LOD-HD-Player/blob/v0.1.0-beta/release-inputs/RUNTIME_DEPENDENCY_RECORD.json) to match version, JAR SHA-256, native members, embedded notices and exact Maven coordinates. Keep the [upstream license](LICENSE), [credits](CREDITS) and accompanying [dependency notices](https://github.com/daemon2007/LOD-HD-Player/tree/v0.1.0-beta/release-inputs/jar-notices).
+The packaged Player release contains the engine JAR and its pinned dependency classpath (89 bundled dependencies in `v0.1.7-beta`). Windows x64 Java 25 is separately supplied by the player.
 
-Use the source in this repository at the pinned runtime checkpoint with the shipped build and packaging instructions. For dependencies, retrieve the recorded version from the named upstream or the corresponding Maven coordinates. Check that source archives include the native code and build inputs used in the accepted Windows x64 binaries. The dependency record includes Maven source candidates and the actual FFmpeg configuration from the accepted native binaries.
+- **Installed notices:** `runtime/notices` inside the installed Player folder carries upstream license and attribution texts and embedded third-party notices. Keep [LICENSE](LICENSE), [CREDITS](CREDITS), and `runtime/notices` with any copy.
+- **SBOMs:** Deterministic CycloneDX 1.5 dependency inventories live under `tools/dependencies/` (`engine-runtime-sbom-v1.cdx.json`, `player-packaged-sbom-v1.cdx.json`, `studio-runtime-sbom-v1.cdx.json`, and `studio-packaged-sbom-v1.cdx.json`).
+- **Corresponding source archives:** Each Player release on [Releases](https://github.com/daemon2007/LOD-HD-Player/releases) attaches both the matching engine source archive (`LOD-HD-Player-<version>-engine-source.zip`) and the corresponding third-party source archive (`LOD-HD-Player-<version>-third-party-source.zip`, identical between `v0.1.6-beta` and `v0.1.7-beta`).
 
-For FFmpeg use both the [Bytedeco 1.5.13 presets and build scripts](https://github.com/bytedeco/javacpp-presets/tree/1.5.13/ffmpeg) and the matching [FFmpeg release source](https://ffmpeg.org/releases/). Satisfy the source, notices and replacement or relinking requirements applicable to the exact native build and linked components. The exact corresponding-source and notice bundle for the Player native classpath remains a publication hold. [FFmpeg legal guidance](https://ffmpeg.org/legal.html)
+The historical `v0.1.0-beta` runtime dependency record remains available at the [`v0.1.0-beta` tag](https://github.com/daemon2007/LOD-HD-Player/blob/v0.1.0-beta/release-inputs/RUNTIME_DEPENDENCY_RECORD.json).
 
-The official game-support objects are local prerequisites. Obtain them from [the official Severed Chains 3.0.0 distribution](https://github.com/Legend-of-Dragoon-Modding/Severed-Chains/releases/tag/release-3.0.0). Original PS1 resources and player saves are supplied locally.
+## FFmpeg source and relinking guidance
+
+For FFmpeg use both the [Bytedeco 1.5.13 presets and build scripts](https://github.com/bytedeco/javacpp-presets/tree/1.5.13/ffmpeg) and the matching [FFmpeg release source](https://ffmpeg.org/releases/). Satisfy the source, notices, and replacement or relinking requirements applicable to the exact native build and linked components. [FFmpeg legal guidance](https://ffmpeg.org/legal.html)
+
+## Local game-support prerequisites
+
+The official game-support objects (`gfx/intro.mp4` and `patches/replacements/chester.tim`) are local prerequisites. Obtain them from [the official Severed Chains 3.0.0 distribution](https://github.com/Legend-of-Dragoon-Modding/Severed-Chains/releases/tag/release-3.0.0). Original PS1 resources and player saves are supplied locally.

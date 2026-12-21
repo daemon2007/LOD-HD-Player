@@ -18,7 +18,7 @@
 
 <br /><br />
 
-<sub><b>Windows 10/11 x64</b> &nbsp;·&nbsp; Built on <a href="https://github.com/Legend-of-Dragoon-Modding/Severed-Chains">Severed Chains 3.0.0</a> &nbsp;·&nbsp; <b>v0.1.6-beta</b> &nbsp;·&nbsp; <a href="LICENSE">AGPL-3.0</a></sub><br />
+<sub><b>Windows 10/11 x64</b> &nbsp;·&nbsp; Built on <a href="https://github.com/Legend-of-Dragoon-Modding/Severed-Chains">Severed Chains 3.0.0</a> &nbsp;·&nbsp; <b>v0.1.7-beta</b> &nbsp;·&nbsp; <a href="LICENSE">AGPL-3.0</a></sub><br />
 <sub>Unofficial, noncommercial community beta. No original PS1 game files are included — supply your own NTSC-U <i>The Legend of Dragoon</i> discs.</sub>
 
 </div>
@@ -57,16 +57,16 @@ Explore the full **[Interactive Before / After Drag Showcase →](https://daemon
 <table>
   <tr>
     <td width="33.3%" valign="top">
-      <h3>Recalibrated 9-Hero Roster</h3>
-      <p>Updated battle and unarmed outside-battle models for <b>Dart (V3)</b>, Lavitz, Shana, Rose, Albert, Haschel, Meru, Kongol, and Miranda — with improved wrist/grip alignment, Kongol's face-weight fix, default walk/run fixes, and select story bosses.</p>
+      <h3>9-Hero Roster + HD Lighting</h3>
+      <p>Recalibrated battle and unarmed outside-battle models for <b>Dart (V3)</b> and all 8 companions, select story bosses including <b>Fruegel (field)</b>, and <b>HD character &amp; rigid-prop lighting on by default</b> in <code>Play HD</code> (plus the locale-neutral XA Opus fix).</p>
     </td>
     <td width="33.3%" valign="top">
-      <h3>One-Click Native Fallback</h3>
-      <p>Launch <code>Play HD.cmd</code> for the remaster or <code>Play Native.cmd</code> anytime to return to original PS1 models — sharing your saves cleanly with zero file corruption.</p>
+      <h3>Optional 4K Field Backgrounds</h3>
+      <p>Configure <b>qmqz</b>'s external 4K background pack offline via <code>HD Backgrounds.cmd</code> beside <code>Play HD.cmd</code>, with pinned SHA-256 verification. <code>Play Native.cmd</code> ignores backgrounds and HD models completely.</p>
     </td>
     <td width="33.3%" valign="top">
       <h3>Custom Weapons &amp; In-Place Updates</h3>
-      <p>Use custom battle models, custom weapons, animated bows, and <code>.animcorr.json</code> fixes built in <a href="https://github.com/daemon2007/LOD-Studio">LOD Character Studio v0.4.0-beta</a>, and update in place from <code>v0.1.5-beta</code> with <code>Update.cmd</code>.</p>
+      <p>Use custom battle models, weapons, animated bows, and <code>.animcorr.json</code> fixes built in <a href="https://github.com/daemon2007/LOD-Studio">LOD Character Studio v0.4.0-beta</a>. Update in place from <code>v0.1.5-beta</code> or <code>v0.1.6-beta</code> with <code>Update.cmd</code>.</p>
     </td>
   </tr>
 </table>
@@ -75,65 +75,69 @@ Explore the full **[Interactive Before / After Drag Showcase →](https://daemon
 
 ## Quick Start
 
-1. **Download** [`LOD-HD-Player-v0.1.6-beta-win64.zip`](https://github.com/daemon2007/LOD-HD-Player/releases/download/v0.1.6-beta/LOD-HD-Player-v0.1.6-beta-win64.zip) (757.5 MiB) from [Releases](https://github.com/daemon2007/LOD-HD-Player/releases/latest) and extract into a writable folder.
+1. **Download** [`LOD-HD-Player-v0.1.7-beta-win64.zip`](https://github.com/daemon2007/LOD-HD-Player/releases/download/v0.1.7-beta/LOD-HD-Player-v0.1.7-beta-win64.zip) (796.6 MiB) from [Releases](https://github.com/daemon2007/LOD-HD-Player/releases/latest) and extract into a writable folder.
 2. **Run `Setup.cmd`** — point it to your official [Severed Chains 3.0.0](https://github.com/Legend-of-Dragoon-Modding/Severed-Chains/releases/tag/release-3.0.0) folder and your 4 NTSC-U `.bin` discs (or existing extracted `files` folder).
-3. **Launch `Play HD.cmd`** to play in HD, or **`Play Native.cmd`** anytime for original PS1 models.
+3. *(Optional)* **Run `HD Backgrounds.cmd`** in your installed Player folder to configure qmqz's 4K field background pack (see below).
+4. **Launch `Play HD.cmd`** to play in HD, or **`Play Native.cmd`** anytime for original PS1 models and backgrounds.
+
+## Optional 4K Field Backgrounds (Credit: `qmqz`)
+
+Optional 4K field background artwork is provided separately by **`qmqz`**. Both links below carry the same file:
+
+- **Official download:** https://drive.google.com/drive/folders/1CxU0UhbBCANn4AnsIKWYmYQwGX2cTgZl
+- **Alternate download (approved by qmqz):** https://drive.google.com/file/d/116NG_674djfnOzG64J9LFJxvcxrS74uX/view
+
+Extract the pack **outside** your Player folder (do **not** copy its JARs into `state/mods`), open **`HD Backgrounds.cmd`** beside `Play HD.cmd`, select the extracted folder containing `mods`, pick **General** or **All verified**, and click **Save**. Player ships ten pinned SHA-256 fingerprints in `runtime/scenery-seed.json` (and no pack data or JARs); modified modules are flagged **Experimental** and require explicit consent because JARs can run arbitrary Java code with your Windows account permissions. Known limits: visible seams in some areas and higher VRAM usage. Full guide: [External Scenery Guide](docs/external-scenery.md).
 
 <details>
-<summary><b>Requirements, First-Launch Notes &amp; Known Limits</b></summary>
+<summary><b>Requirements, Lighting Options &amp; Known Limits</b></summary>
 <br />
 
-- **OS:** Windows 10 or Windows 11 (64-bit) — uses built-in Windows PowerShell (no extra PowerShell download needed).
+- **OS:** Windows 10 or Windows 11 (64-bit) — uses built-in Windows PowerShell 5.1 (works whether launched by double-click or from PowerShell 7).
 - **Game Media:** Your own 4 NTSC-U PS1 discs (`.bin` images) or an existing Severed Chains extracted `files` folder.
 - **Base Engine:** Official [Severed Chains 3.0.0 (Windows x64)](https://github.com/Legend-of-Dragoon-Modding/Severed-Chains/releases/tag/release-3.0.0), unzipped into its own folder.
 - **Java 25:** [Windows x64 Java 25](https://docs.aws.amazon.com/corretto/latest/corretto-25-ug/downloads-list.html) — if you already ran official Severed Chains, `Setup.cmd` automatically reuses its Java 25.
 - **SmartScreen &amp; Verification:** Beta binaries are unsigned (click **More info → Run anyway** if SmartScreen prompts). Setup and each launch verify your game files (`114,307` files) before opening — leave the console window open until the title screen appears.
-- **HD character lighting (development builds):** HD characters and weapons use PS1 scene lighting at full vertex colour by default. Lit rigid props in the Standard renderer use their visible attachment rotation by default. Set `-Dhd.lighting.propPartRotation=false` (or `-HdPropRootLighting` in HD mode on `Launch-ContributorLive.ps1`) to restore character-root lighting for those props. Bodies, two-part props, legacy rendering, and Native mode are unchanged. For comparisons, launch the JVM with `-Dhd.lighting=unlit` to restore the unlit look or `-Dhd.lighting.scale=0.75` to reduce the lit vertex colour. Valid scales are greater than `0` and at most `2`.
-- **Known limits (`v0.1.6-beta`):** Kongol's stomach armor can break slightly in some battle poses and extreme poses can leave a small crease under his chin; unarmed field Miranda was not reached in live review; Dragoon Dart remains unexercised on V3; unarmed outside-battle forms for the eight non-Dart heroes now follow native animations; pose corrections saved against earlier built-in models no longer load. See [Known Limitations](https://github.com/daemon2007/LOD-HD-Documentation/blob/main/KNOWN_LIMITATIONS.md).
+- **HD character &amp; rigid-prop lighting (on by default in `Play HD`):** `hd.lighting` defaults to `lit` (colour scale `1.0`) and `hd.lighting.propPartRotation` defaults to `true`. Opt out with `-Dhd.lighting=unlit`, adjust scale with `-Dhd.lighting.scale=<float>` in `(0, 2]`, or restore character-root lighting for rigid props with `-Dhd.lighting.propPartRotation=false`. Native mode is unchanged.
+- **Known limits (`v0.1.7-beta`):** External 4K backgrounds have visible seams in some areas and higher VRAM usage; cut 57 was not separately seen (same module as cut 725); Kongol's stomach armor can break slightly in some battle poses and extreme poses can leave a small crease under his chin; unarmed field Miranda was not reached in live review; Dragoon Dart remains unexercised on V3; hosted background catalog updates &amp; revocation are deferred to `v0.1.8-beta`; 4 carried dependency advisories (`0` new vs `v0.1.6-beta`). See [Known Limitations](https://github.com/daemon2007/LOD-HD-Documentation/blob/main/KNOWN_LIMITATIONS.md).
 
 </details>
 
 <details>
-<summary><b>Upgrading from an Earlier Beta (v0.1.2 – v0.1.5)</b></summary>
+<summary><b>Upgrading from an Earlier Beta</b></summary>
 <br />
 
-- **From `v0.1.5-beta`:** Run **`Update.cmd`** in your existing `%LOCALAPPDATA%\LOD HD Player` install. It downloads `v0.1.6-beta`, verifies its SHA-256, and upgrades in place while preserving your saves, settings, and user files.
-- **From `v0.1.4-beta` or earlier:** Earlier versions cannot update themselves (`v0.1.4-beta` targeted the pre-move repository URL). Download [`LOD-HD-Player-v0.1.6-beta-win64.zip`](https://github.com/daemon2007/LOD-HD-Player/releases/download/v0.1.6-beta/LOD-HD-Player-v0.1.6-beta-win64.zip), extract it into a separate folder, and double-click **`Setup.cmd`** (upgrades `%LOCALAPPDATA%\LOD HD Player` in place from `v0.1.4-beta`, or installs side by side from `v0.1.3-beta` / `v0.1.2-beta` and offers to copy your saves).
-- **Saved pose corrections:** Pose corrections created against earlier built-in models no longer load in `v0.1.6-beta`; re-create them on the updated models if needed. Your game saves are unaffected.
+- **From `v0.1.5-beta` or `v0.1.6-beta`:** Run **`Update.cmd`** in your existing `%LOCALAPPDATA%\LOD HD Player` install. It downloads `v0.1.7-beta`, verifies its SHA-256, and upgrades in place while preserving your saves, `scenery.json`, `scenery-trust/`, settings, and user files.
+- **From `v0.1.4-beta` or earlier:** Download [`LOD-HD-Player-v0.1.7-beta-win64.zip`](https://github.com/daemon2007/LOD-HD-Player/releases/download/v0.1.7-beta/LOD-HD-Player-v0.1.7-beta-win64.zip), extract it into a new folder, and run **`Setup.cmd`** (upgrades in place or installs side by side and offers to copy your saves).
+- **Saved pose corrections:** Pose corrections saved against pre-`v0.1.6` built-in models no longer load; re-create them on the updated models if needed. Game saves are unaffected.
 
 </details>
 
 <details>
-<summary><b>Verification &amp; Release Checksums (v0.1.6-beta)</b></summary>
+<summary><b>Verification &amp; Release Checksums (v0.1.7-beta)</b></summary>
 <br />
 
 | File | Size | SHA-256 |
 | --- | ---: | --- |
-| `LOD-HD-Player-v0.1.6-beta-win64.zip` | 757.5 MiB | `4717d10e50852bcc77e75c0659d0b27683e975d35d6741f47158bb649970ca6d` |
-| `latest.json` | 549 B | `a1ed2e5d7c9fcd220c9ea41412f69f3038a1bd1ea99e208a6c80025d8b288312` |
-| `LOD-HD-Player-v0.1.6-beta-engine-source.zip` | 2.6 MiB | `bde5cb5a05f9cc8e4e3fb2e4c24e40c072215f7fa19c163bd243f64132b5682b` |
-| `LOD-HD-Player-v0.1.6-beta-third-party-source.zip` | 74.6 MiB | `c86e4bd22bc6f4958fcd9408aa65161bf5201066112b5d80a3a4974187598f8e` |
-| `LOD-HD-Player-v0.1.6-beta-SHA256SUMS.txt` | 405 B | `c753fb8dcf446a24a25f4563108cc32c1b7a329361ff5466f8f985686e7e05e3` |
+| `LOD-HD-Player-v0.1.7-beta-win64.zip` | 835,321,731 bytes (796.6 MiB) | `4928bb94afd8919d4cb61b3bda478611156a0461933ae7b85b866bf644a28fac` |
+| `latest.json` | 508 bytes | `bdcd2e03678cad9f5c255d3e5d98d5fbb7e4a1970a4419a18116c62cf5eef25b` |
+| `LOD-HD-Player-v0.1.7-beta-engine-source.zip` | 3,467,415 bytes (3.3 MiB) | `065480d43d444d2018d4807a84ad8833d209610e373d9ffdcf3b567a4130363f` |
+| `LOD-HD-Player-v0.1.7-beta-third-party-source.zip` | 78,245,081 bytes (74.6 MiB) | `c86e4bd22bc6f4958fcd9408aa65161bf5201066112b5d80a3a4974187598f8e` |
+| `LOD-HD-Player-v0.1.7-beta-SHA256SUMS.txt` | 405 bytes | `d993ed0af06b29de75fc9a1baef9eca98ad320753c43cf11218b032a12599b47` |
+
+Engine source corresponds to commit `4d31e7567f6166f1fbaf90b4ab9c6999309bf5b3` (tree `1939ae979c27a773dcb60ac01766f2b383ccb814`). The third-party source archive is byte-identical to `v0.1.6-beta`.
 
 </details>
 
+<p><sub><b>Developer docs:</b> Prepared NPC replacement infrastructure (not active in <code>v0.1.7-beta</code>; no NPC packages or rules ship) is documented in <a href="docs/npc-rule-preview.md">NPC Rule Preview</a>.</sub></p>
+
 ---
-
-## NPC Rule Preview (development builds)
-
-This preview resolves field NPC rules in **Play HD** without replacing any models. Native mode ignores the NPC registry. Party actors and specialized built-ins remain protected.
-
-Create a test package at `state/user-npc-packages/<id>/manifest.json` with `{"schema":"npc-dry-run-package-v1","id":"<id>"}`. Use a lowercase package ID such as `test-villager`. No model or texture files are used; Studio pins the manifest bytes when saving a rule.
-
-Author a rule from the live actor inspector, Native Actor Library, or Scene Explorer. Live selections with a proven placement default to **Placed actor**; offline selections default to **Scene**. Inspect all matching catalog rows before choosing **Global appearance**. Global appearance requires both the model and the verified retail texture to match.
-
-Use **Replacements → NPCs** to inspect the winning rule and matching rules for the last recorded actor, choose **Use default**, roll back to the previous revision, or disable all NPC rules. Relaunch Play HD after editing the registry. A receipt records a dry-run decision, not an HD draw; it clears when the matching actor leaves or its appearance no longer matches. If the registry or a selected manifest fails validation, NPC dry runs are disabled without changing party replacements.
 
 ## Project Ecosystem
 
 | Repository | Purpose | Latest |
 | --- | --- | --- |
-| **[LOD-HD-Player](https://github.com/daemon2007/LOD-HD-Player)** | Modified Severed Chains engine, Windows Player installer &amp; updater | [`v0.1.6-beta`](https://github.com/daemon2007/LOD-HD-Player/releases/tag/v0.1.6-beta) |
+| **[LOD-HD-Player](https://github.com/daemon2007/LOD-HD-Player)** | Modified Severed Chains engine, Windows Player installer &amp; updater | [`v0.1.7-beta`](https://github.com/daemon2007/LOD-HD-Player/releases/tag/v0.1.7-beta) |
 | **[LOD-Studio](https://github.com/daemon2007/LOD-Studio)** | LOD Character Studio (formerly HD Pose Studio): 9-character &amp; weapon importer, animation diagnostics &amp; Interactive Academy v27 | [`v0.4.0-beta`](https://github.com/daemon2007/LOD-Studio/releases/tag/v0.4.0-beta) |
 | **[LOD-HD-Assets](https://github.com/daemon2007/LOD-HD-Assets)** | Starter packs, 9-character authoring rigs, weapons &amp; clip policy | [Releases](https://github.com/daemon2007/LOD-HD-Assets/releases) |
 | **[LOD-HD-Documentation](https://github.com/daemon2007/LOD-HD-Documentation)** | Install guides, Academy onboarding, known limitations &amp; contributing | [Handbook](https://github.com/daemon2007/LOD-HD-Documentation) |
@@ -142,6 +146,8 @@ Use **Replacements → NPCs** to inspect the winning rule and matching rules for
   <sub>
     <a href="https://github.com/daemon2007/LOD-HD-Documentation/blob/main/PLAYER_INSTALL.md">Install &amp; Play Guide</a> &nbsp;·&nbsp;
     <a href="https://github.com/daemon2007/LOD-HD-Documentation/blob/main/KNOWN_LIMITATIONS.md">Known Limitations</a> &nbsp;·&nbsp;
+    <a href="docs/external-scenery.md">External Scenery</a> &nbsp;·&nbsp;
+    <a href="docs/npc-rule-preview.md">NPC Rule Preview</a> &nbsp;·&nbsp;
     <a href="BUILD_AND_PACKAGE.md">Build &amp; Package</a> &nbsp;·&nbsp;
     <a href="CONTRIBUTING.md">Contributing</a> &nbsp;·&nbsp;
     <a href="LICENSE">License</a> &nbsp;·&nbsp;
