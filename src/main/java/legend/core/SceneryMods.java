@@ -67,7 +67,6 @@ final class SceneryMods {
     try {
       this.releaseStageLock();
       final Path marker = root.resolve(STAGE_MARKER);
-      marker.toFile().deleteOnExit();
       final FileChannel channel = FileChannel.open(marker, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
       try {
         final ByteBuffer buf = ByteBuffer.wrap(STAGE_MARKER_BYTES);
@@ -153,19 +152,34 @@ final class SceneryMods {
     }
   }
 
-  private static void deleteStagingDir(final Path dir) {
+  static void deleteStagingDir(final Path dir) {
     try {
       if(!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) {
         return;
       }
+      final Path marker = dir.resolve(STAGE_MARKER);
+      final Path markerName = marker.getFileName();
+      boolean allOtherDeleted = true;
       try(var children = Files.newDirectoryStream(dir)) {
         for(final Path child : children) {
-          if(Files.isRegularFile(child, LinkOption.NOFOLLOW_LINKS)) {
+          if(markerName.equals(child.getFileName())) {
+            continue;
+          }
+          if(!Files.isRegularFile(child, LinkOption.NOFOLLOW_LINKS)) {
+            allOtherDeleted = false;
+            continue;
+          }
+          try {
             Files.deleteIfExists(child);
+          } catch(final IOException ignored) {
+            allOtherDeleted = false;
           }
         }
       }
-      Files.deleteIfExists(dir);
+      if(allOtherDeleted) {
+        Files.deleteIfExists(marker);
+        Files.deleteIfExists(dir);
+      }
     } catch(final IOException ignored) {
     }
   }

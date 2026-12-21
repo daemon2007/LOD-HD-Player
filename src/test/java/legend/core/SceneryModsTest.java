@@ -6,8 +6,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.Map;
 import java.util.Set;
 
@@ -115,6 +117,21 @@ class SceneryModsTest {
       assertFalse(Files.exists(active1));
       assertTrue(Files.exists(active2));
       assertTrue(Files.exists(active3.resolve("example.jar")));
+
+      final Path lockedDir = Files.createDirectory(tempRoot.resolve("scenery-locked"));
+      final Path lockedMarker = Files.writeString(lockedDir.resolve(SceneryMods.STAGE_MARKER), "scenery-staging-v1\n");
+      final Path lockedJar = Files.writeString(lockedDir.resolve("locked.jar"), "in-use");
+      try(FileChannel held = FileChannel.open(lockedJar, StandardOpenOption.READ)) {
+        SceneryMods.deleteStagingDir(lockedDir);
+        if(Files.exists(lockedJar)) {
+          assertTrue(Files.isRegularFile(lockedMarker));
+          assertTrue(Files.exists(lockedDir));
+        }
+      }
+      managed3.releaseStageLock();
+      final Path active4 = managed3.discoveryRoot(ordinary, tempRoot);
+      assertFalse(Files.exists(lockedDir));
+      assertTrue(Files.exists(active4.resolve("example.jar")));
     } finally {
       managed1.releaseStageLock();
       managed2.releaseStageLock();
