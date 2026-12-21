@@ -7,6 +7,7 @@ import java.nio.channels.FileLock;
 import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -92,7 +93,7 @@ final class SceneryMods {
         }
       }
       for(final Path source : this.sources.values()) {
-        copy(source, root);
+        stageProvider(source, root);
       }
       return root;
     } catch(final Throwable t) {
@@ -187,6 +188,32 @@ final class SceneryMods {
   private static void copy(final Path source, final Path root) throws IOException {
     // Never overwrite a same-named ordinary mod.
     Files.copy(source, root.resolve(source.getFileName())).toFile().deleteOnExit();
+  }
+
+  // Ordinary mods retain private copies. Managed providers are read-only for the session.
+  static void stageProvider(final Path source, final Path root) throws IOException {
+    if(!Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS)) {
+      throw new IOException("Expected a regular scenery JAR: " + source);
+    }
+    final Path target = root.resolve(source.getFileName());
+    try {
+      Files.createLink(target, source);
+    } catch(final FileAlreadyExistsException collision) {
+      throw collision;
+    } catch(final IOException | UnsupportedOperationException unavailable) {
+      // A different drive or unsupported filesystem requires an exclusive copy.
+      try {
+        copy(source, root);
+        if(Files.mismatch(source, target) != -1L) {
+          throw new IOException("Scenery copy differs from its source: " + source);
+        }
+      } catch(final IOException copyFailure) {
+        copyFailure.addSuppressed(unavailable);
+        throw copyFailure;
+      }
+      return;
+    }
+    target.toFile().deleteOnExit();
   }
 
   void verify(final Path root, final Function<String, Set<String>> idsByUrl) throws IOException {

@@ -76,6 +76,18 @@ class SceneryModsTest {
     }
   }
 
+  @Test void providerStagingPreservesSourcesAndCollisions(@TempDir final Path root) throws IOException {
+    final Path source = Files.writeString(root.resolve("provider.jar"), "original");
+    final Path stage = Files.createDirectory(root.resolve("stage"));
+    final Path staged = stage.resolve(source.getFileName());
+    SceneryMods.stageProvider(source, stage);
+    assertEquals(-1L, Files.mismatch(source, staged));
+    assertThrows(IOException.class, () -> SceneryMods.stageProvider(source, stage));
+    Files.delete(staged);
+    assertEquals("original", Files.readString(source));
+    assertThrows(IOException.class, () -> SceneryMods.stageProvider(stage, root));
+  }
+
   @Test void staleStagingCleanup(@TempDir final Path root) throws IOException {
     final Path ordinary = Files.createDirectory(root.resolve("ordinary"));
     Files.writeString(ordinary.resolve("user.jar"), "unchanged");
