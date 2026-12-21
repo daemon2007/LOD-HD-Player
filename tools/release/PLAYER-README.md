@@ -3,7 +3,7 @@
 1. Extract the LOD HD Player ZIP to its own folder on Windows x64.
 2. Extract the official [Severed Chains 3.0.0 Windows x64 ZIP](https://github.com/Legend-of-Dragoon-Modding/Severed-Chains/releases/tag/release-3.0.0) to a separate folder. Have your four original NTSC-U BIN images or an existing version-5 `files` folder ready.
 3. Double-click `Setup.cmd`. Select your Severed Chains folder and choose the media you have. If the stock launcher has already downloaded a compatible Java 25 installation, setup can reuse it. Otherwise, select a [Windows x64 Java 25 installation](https://docs.aws.amazon.com/corretto/latest/corretto-25-ug/downloads-list.html).
-4. Double-click `Play HD.cmd` or `Play Native.cmd`. The launcher checks your retail data before the game opens.
+4. Double-click `Play HD.cmd` or `Play Native.cmd`. The launcher checks your retail data before the game opens. To enable optional field backgrounds, open `runtime\HD Backgrounds.cmd` inside your installed Player folder.
 
 Player v0.1.4 and later install to `%LOCALAPPDATA%\LOD HD Player` by default. On a fresh install, Setup offers to copy saves from an earlier v0.1.3 or v0.1.2 Player folder if it finds any. The old folder stays available.
 
@@ -68,6 +68,6 @@ Use `Get-FileHash -Algorithm SHA256 -LiteralPath 'D:\Downloads\LOD-HD-Player-v0.
 Diagnostics stay local. Report the release ID, scenario and steps to the HD project maintainer after reviewing your logs for private information. Read `runtime/notices` in the installed files for upstream license and attribution texts and the embedded third-party notices collected from the runtime dependencies.
 ## Optional field backgrounds
 
-Open `runtime\HD Backgrounds.cmd` in your installed Player. Download the [4k mod from qmqz](https://drive.google.com/drive/folders/1CxU0UhbBCANn4AnsIKWYmYQwGX2cTgZl?usp=drive_link), extract it outside Player, then select its folder containing `mods`. Leave the pack in that folder. Copying these JARs to Player's ordinary mods folder can cause conflicts.
+Open `runtime\HD Backgrounds.cmd` inside your installed Player folder (by default `%LOCALAPPDATA%\LOD HD Player\runtime\HD Backgrounds.cmd`). It is placed under `runtime\` so upgrades from `v0.1.6-beta` succeed cleanly. Download the [4k mod from qmqz](https://drive.google.com/drive/folders/1CxU0UhbBCANn4AnsIKWYmYQwGX2cTgZl?usp=drive_link), extract it outside Player, then select its folder containing `mods`. Leave the pack in that folder. Copying these JARs to Player's ordinary mods folder can cause conflicts.
 
 Select locations and save. Play HD uses the selection offline. Play Native ignores it. Select Off to disable all backgrounds. The external pack has known seams in some areas. A changed JAR can run arbitrary Java code with your account's permissions. Only approve experimental versions from a source you trust.

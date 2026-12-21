@@ -33,7 +33,7 @@ $scan = Add-Control Button 'Rescan' 566 52 94 32
 $null = Add-Control Label 'Choose the extracted folder containing mods, Disc1-4K and Discs2-4-4K.' 20 90 640 25
 $off = Add-Control Button 'Off' 20 124 90 32
 $general = Add-Control Button 'General only' 117 124 150 32
-$all = Add-Control Button 'All seed versions' 274 124 185 32
+$all = Add-Control Button 'All verified versions' 274 124 185 32
 $boxes = @()
 for ($i=0; $i -lt 10; $i++) {
   $box = Add-Control CheckBox '' 30 (167 + 30*$i) 620 28
@@ -71,12 +71,12 @@ function Show-Inventory {
       if ($row.id -eq 'later_scenery') { $label = 'Discs 2-4 scenery' }
       if ($row.id -eq 'disc1_scenery') { $label = 'Disc 1 scenery' }
       $box.Text = "$($row.group)    /    $label    ($($row.status))"
-      $box.Enabled = $row.status -in 'Seed','Experimental'
+      $box.Enabled = $row.status -in 'Verified','Experimental'
       $box.Checked = $box.Enabled -and @($saved.modules | Where-Object {
         $_.id -ceq $row.id -and $_.enabled -and $_.sha256 -ceq $row.sha256
       }).Count -eq 1
     }
-    $status.Text='Seed matches the bundled fingerprint. Experimental versions require separate approval.'
+    $status.Text='Verified matches the bundled fingerprint. Experimental versions require separate approval.'
     $save.Enabled=$true
   } catch { $status.Text=$_.Exception.Message } finally { $form.UseWaitCursor=$false }
 }
@@ -90,8 +90,8 @@ $browse.Add_Click({
 })
 $scan.Add_Click({ Show-Inventory })
 $off.Add_Click({ foreach ($box in $boxes) { $box.Checked=$false }; $save.Enabled=$true })
-$general.Add_Click({ foreach ($box in $boxes) { $box.Checked=($box.Tag.status -eq 'Seed' -and $box.Tag.group -eq 'General') } })
-$all.Add_Click({ foreach ($box in $boxes) { $box.Checked=($box.Tag.status -eq 'Seed') } })
+$general.Add_Click({ foreach ($box in $boxes) { $box.Checked=($box.Tag.status -eq 'Verified' -and $box.Tag.group -eq 'General') } })
+$all.Add_Click({ foreach ($box in $boxes) { $box.Checked=($box.Tag.status -eq 'Verified') } })
 $save.Add_Click({
   try {
     $selection=@($boxes | Where-Object Checked | ForEach-Object { $_.Tag })

@@ -95,7 +95,7 @@ try {
 
   if ($Action -eq 'Backgrounds' -or ($Action -eq 'PlayHD' -and
       (Test-Path -LiteralPath (Join-Path $root 'state/scenery.json')))) {
-    foreach ($tool in 'SceneryInspect.java','Scenery-Configuration.ps1','scenery-seed.json','Scenery-Configurator.ps1') {
+    foreach ($tool in 'Scenery-Configuration.ps1','scenery-seed.json','Scenery-Configurator.ps1') {
       $relative = "runtime/$tool"
       $record = @($prior.Index.files | Where-Object path -CEQ $relative)
       if (!$record.Count -and $Action -eq 'PlayHD') { continue }

@@ -66,7 +66,7 @@ def build(base_path, stage, output, *, scenery=False):
         add('runtime/Launch-HDRelease.ps1', TOOL / 'Launch-HDRelease.ps1')
         if scenery:
             # Published updaters validate the old top-level allowlist before running the new manager.
-            for name in ('HD Backgrounds.cmd', 'Scenery-Configuration.ps1', 'SceneryInspect.java',
+            for name in ('HD Backgrounds.cmd', 'Scenery-Configuration.ps1',
                          'scenery-seed.json', 'Scenery-Configurator.ps1'):
                 add('runtime/' + name, TOOL / name)
         for entry in lock['classpath'][1:]:
