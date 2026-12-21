@@ -45,7 +45,7 @@ function Get-OrdinaryPath([string]$InputPath, [bool]$Directory) {
   return $full
 }
 
-function Get-SceneryArguments([string]$Folder, [string]$ProfileState, [string[]]$OtherRoots, [bool]$IsNative) {
+function Get-SceneryArguments([string]$Folder, [string]$ProfileState, [string[]]$OtherRoots, [bool]$IsNative, $Locks = $null, [string]$InspectorClasspath = '', [string]$CatalogPath = '') {
   if ($IsNative) {
     if ($Folder) { throw '-SceneryPack requires HD mode.' }
     return
@@ -69,15 +69,22 @@ function Get-SceneryArguments([string]$Folder, [string]$ProfileState, [string[]]
       }
       $Folder = $settings.packRoot
     }
-    if ($settings.modules -or $settings.PSObject.Properties['arena']) {
-      throw 'This profile needs a compatible field scenery catalog.'
-    }
+    if ($settings.PSObject.Properties['arena']) { throw 'Arena is not supported in a field profile.' }
   } elseif (!$Folder) {
     # Legacy profiles are opt-in through -SceneryPack only.
     return
   }
   $external = Get-OrdinaryPath $Folder $true
   foreach ($other in $OtherRoots) { Assert-Disjoint $external $other }
+  $helper = $null
+  if ($settings.PSObject.Properties['schemaVersion'] -and $settings.PSObject.Properties['modules']) {
+    $helper = Get-OrdinaryPath (Join-Path $PSScriptRoot 'Scenery-Configuration.ps1') $false
+    . $helper
+    $activeLocks = $Locks
+    if ($null -eq $activeLocks) { $activeLocks = $sceneryLocks }
+    $settings = Get-ScenerySelection $settings $external $ProfileState $javaRoot $activeLocks $InspectorClasspath $CatalogPath
+    if (!$settings.modules.Count) { return }
+  }
   function Format-SceneryPath([string]$Property, [string]$Value) {
     if ($Value -match '[^\x20-\x7e]') {
       $Value = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Value))
@@ -111,7 +118,8 @@ function Get-SceneryArguments([string]$Folder, [string]$ProfileState, [string[]]
       if (!$file.StartsWith($external.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
         throw 'The selected module is outside the scenery root.'
       }
-      $shaProp = $module.PSObject.Properties['sha256']
+      # The catalog reader hashes and holds the exact selected files until Java exits.
+      $shaProp = if (!$helper) { $module.PSObject.Properties['sha256'] }
       if ($null -ne $shaProp) {
         $expectedSha = $shaProp.Value
         if ($expectedSha -isnot [string] -or $expectedSha -cnotmatch '\A[0-9a-f]{64}\z') {
@@ -326,15 +334,18 @@ try {
       $start.EnvironmentVariables['TEMP'] = $(if ($externalTemp) { $externalTemp } else { $temp })
       $start.EnvironmentVariables['TMP'] = $(if ($externalTemp) { $externalTemp } else { $temp })
       $start.Arguments = '@' + $argfile
+      $sceneryLocks = [Collections.Generic.List[IO.FileStream]]::new()
       if ($SceneryPack -or (!$Native -and !$VerifyOnly)) {
         # Keep both the process arguments and generated argfile ASCII on Windows.
-        $extra = @(Get-SceneryArguments $SceneryPack $stateRoot @($stateRoot,$sourceRoot,$root,$payloadRoot,$javaRoot) $Native.IsPresent)
+        $sceneryInspectorCp = if ($EngineJar) { $EngineJar } else { '' }
+        $extra = @(Get-SceneryArguments $SceneryPack $stateRoot @($stateRoot,$sourceRoot,$root,$payloadRoot,$javaRoot) $Native.IsPresent $sceneryLocks $sceneryInspectorCp '')
         if ($extra.Count) { $start.Arguments = ($extra -join ' ') + ' ' + $start.Arguments }
       }
       $process = [Diagnostics.Process]::Start($start)
       try { $process.WaitForExit(); $exitCode = $process.ExitCode } finally { $process.Dispose() }
       if ($exitCode -ne 0) { throw "Java exited $exitCode. Review the preflight message or debug.log in $stateRoot." }
     } finally {
+      foreach ($handle in $sceneryLocks) { $handle.Dispose() }
       if ([IO.File]::Exists($argfilePath)) { [IO.File]::Delete($argfilePath) }
       if ([IO.File]::Exists($classpathPath)) { [IO.File]::Delete($classpathPath) }
     }

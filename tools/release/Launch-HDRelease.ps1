@@ -31,7 +31,105 @@ function Get-OrdinaryPath([string]$InputPath, [bool]$Directory) {
   return $full
 }
 
-function Get-SceneryArguments([string]$Folder, [string]$ProfileState, [string[]]$OtherRoots, [bool]$IsNative) {
+function Test-InteractiveLaunch {
+  if ($env:LOD_HD_UNATTENDED -eq '1') { return $false }
+  if (![Environment]::UserInteractive) { return $false }
+  try {
+    if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) { return $false }
+  } catch { return $false }
+  return $true
+}
+
+function Show-SceneryRecoveryPrompt([string]$Reason) {
+  $dialogScript = {
+    param([string]$Message)
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -AssemblyName System.Drawing
+    [Windows.Forms.Application]::EnableVisualStyles()
+    $choice = 'Cancel'
+    $form = [Windows.Forms.Form]::new()
+    try {
+      $form.Text = 'LOD HD Player  |  HD Backgrounds'
+      $form.StartPosition = 'CenterScreen'
+      $form.ClientSize = [Drawing.Size]::new(520, 195)
+      $form.Font = [Drawing.Font]::new('Segoe UI', 9.5)
+      $form.FormBorderStyle = 'FixedDialog'
+      $form.MaximizeBox = $false
+      $form.MinimizeBox = $false
+      $form.TopMost = $true
+      $label = [Windows.Forms.Label]::new()
+      $label.SetBounds(20, 18, 480, 100)
+      $label.Text = "Your saved HD Backgrounds profile could not be loaded:" + [Environment]::NewLine + [Environment]::NewLine +
+        $Message + [Environment]::NewLine + [Environment]::NewLine +
+        "Choose whether to play without backgrounds this session or open HD Backgrounds."
+      $form.Controls.Add($label)
+      $playBtn = [Windows.Forms.Button]::new()
+      $playBtn.Text = 'Play without backgrounds'
+      $playBtn.SetBounds(20, 140, 195, 34)
+      $playBtn.Add_Click({ $script:choice = 'PlayWithoutBackgrounds'; $form.Close() })
+      $form.Controls.Add($playBtn)
+      $openBtn = [Windows.Forms.Button]::new()
+      $openBtn.Text = 'Open HD Backgrounds'
+      $openBtn.SetBounds(225, 140, 175, 34)
+      $openBtn.Add_Click({ $script:choice = 'OpenConfigurator'; $form.Close() })
+      $form.Controls.Add($openBtn)
+      $cancelBtn = [Windows.Forms.Button]::new()
+      $cancelBtn.Text = 'Cancel'
+      $cancelBtn.SetBounds(410, 140, 90, 34)
+      $cancelBtn.DialogResult = 'Cancel'
+      $form.CancelButton = $cancelBtn
+      $form.Controls.Add($cancelBtn)
+      $script:choice = 'Cancel'
+      [void]$form.ShowDialog()
+      return $script:choice
+    } finally { $form.Dispose() }
+  }
+  if ([Threading.Thread]::CurrentThread.ApartmentState -eq 'STA') {
+    return (& $dialogScript $Reason)
+  }
+  $rs = [Management.Automation.Runspaces.RunspaceFactory]::CreateRunspace()
+  $rs.ApartmentState = 'STA'
+  $rs.ThreadOptions = 'ReuseThread'
+  $rs.Open()
+  $ps = [Management.Automation.PowerShell]::Create()
+  try {
+    $ps.Runspace = $rs
+    $null = $ps.AddScript($dialogScript).AddArgument($Reason)
+    $out = $ps.Invoke()
+    if ($out.Count -gt 0) { return [string]$out[0] }
+    return 'Cancel'
+  } finally {
+    $ps.Dispose()
+    $rs.Dispose()
+  }
+}
+
+function Resolve-SceneryLaunch([string]$Folder,[string]$ProfileState,[string[]]$OtherRoots,[bool]$IsNative,[bool]$IsInteractive,$Locks,[string]$InspectorClasspath,[string]$CatalogPath,[scriptblock]$PromptHandler) {
+  try {
+    $resolved = @(Get-SceneryArguments $Folder $ProfileState $OtherRoots $IsNative $Locks $InspectorClasspath $CatalogPath)
+    return [pscustomobject]@{ Action = 'Launch'; Args = $resolved }
+  } catch {
+    $message = $_.Exception.Message
+    if ($null -ne $Locks) {
+      foreach ($handle in @($Locks)) { if ($handle) { $handle.Dispose() } }
+      $Locks.Clear()
+    }
+    if ($IsNative -or $Folder) { throw }
+    if (!$IsInteractive) {
+      throw "HD Backgrounds problem: $message Run runtime\HD Backgrounds.cmd to update or disable backgrounds."
+    }
+    $prompt = if ($PromptHandler) { $PromptHandler } else { ${function:Show-SceneryRecoveryPrompt} }
+    $choice = & $prompt $message
+    if ($choice -eq 'PlayWithoutBackgrounds') {
+      return [pscustomobject]@{ Action = 'Launch'; Args = @() }
+    } elseif ($choice -eq 'OpenConfigurator') {
+      return [pscustomobject]@{ Action = 'OpenConfigurator'; Args = @() }
+    }
+    return [pscustomobject]@{ Action = 'Cancel'; Args = @() }
+  }
+}
+
+function Get-SceneryArguments([string]$Folder, [string]$ProfileState, [string[]]$OtherRoots, [bool]$IsNative, $Locks = $null, [string]$InspectorClasspath = '', [string]$CatalogPath = '') {
   if ($IsNative) {
     if ($Folder) { throw '-SceneryPack requires HD mode.' }
     return
@@ -55,15 +153,22 @@ function Get-SceneryArguments([string]$Folder, [string]$ProfileState, [string[]]
       }
       $Folder = $settings.packRoot
     }
-    if ($settings.modules -or $settings.PSObject.Properties['arena']) {
-      throw 'This profile needs a compatible field scenery catalog.'
-    }
+    if ($settings.PSObject.Properties['arena']) { throw 'Arena is not supported in a field profile.' }
   } elseif (!$Folder) {
     # Legacy profiles are opt-in through -SceneryPack only.
     return
   }
   $external = Get-OrdinaryPath $Folder $true
   foreach ($other in $OtherRoots) { Assert-Disjoint $external $other }
+  $helper = $null
+  if ($settings.PSObject.Properties['schemaVersion'] -and $settings.PSObject.Properties['modules']) {
+    $helper = Get-OrdinaryPath (Join-Path $PSScriptRoot 'Scenery-Configuration.ps1') $false
+    . $helper
+    $activeLocks = $Locks
+    if ($null -eq $activeLocks) { $activeLocks = $sceneryLocks }
+    $settings = Get-ScenerySelection $settings $external $ProfileState $javaRoot $activeLocks $InspectorClasspath $CatalogPath
+    if (!$settings.modules.Count) { return }
+  }
   function Format-SceneryPath([string]$Property, [string]$Value) {
     if ($Value -match '[^\x20-\x7e]') {
       $Value = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Value))
@@ -97,7 +202,8 @@ function Get-SceneryArguments([string]$Folder, [string]$ProfileState, [string[]]
       if (!$file.StartsWith($external.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
         throw 'The selected module is outside the scenery root.'
       }
-      $shaProp = $module.PSObject.Properties['sha256']
+      # The catalog reader hashes and holds the exact selected files until Java exits.
+      $shaProp = if (!$helper) { $module.PSObject.Properties['sha256'] }
       if ($null -ne $shaProp) {
         $expectedSha = $shaProp.Value
         if ($expectedSha -isnot [string] -or $expectedSha -cnotmatch '\A[0-9a-f]{64}\z') {
@@ -305,15 +411,25 @@ try {
       $start.EnvironmentVariables['TEMP'] = $(if ($externalTemp) { $externalTemp } else { $temp })
       $start.EnvironmentVariables['TMP'] = $(if ($externalTemp) { $externalTemp } else { $temp })
       $start.Arguments = '@' + $argfile
+      $sceneryLocks = [Collections.Generic.List[IO.FileStream]]::new()
+      $sceneryAction = 'Launch'
       if ($SceneryPack -or (!$extract -and !$Native -and !$VerifyOnly)) {
         # Keep both the process arguments and generated argfile ASCII on Windows.
-        $extra = @(Get-SceneryArguments $SceneryPack $stateRoot @($stateRoot,$sourceRoot,$root,$payloadRoot,$javaRoot) $Native.IsPresent)
-        if ($extra.Count) { $start.Arguments = ($extra -join ' ') + ' ' + $start.Arguments }
+        $plan = Resolve-SceneryLaunch $SceneryPack $stateRoot @($stateRoot,$sourceRoot,$root,$payloadRoot,$javaRoot) $Native.IsPresent (Test-InteractiveLaunch) $sceneryLocks $sceneryInspectorCp $sceneryCatalogPath $sceneryPromptHandler
+        $sceneryAction = $plan.Action
+        if ($sceneryAction -eq 'Launch' -and $plan.Args.Count) { $start.Arguments = ($plan.Args -join ' ') + ' ' + $start.Arguments }
       }
+      if ($sceneryAction -eq 'OpenConfigurator') {
+        $configurator = Get-OrdinaryPath (Join-Path $root 'Scenery-Configurator.ps1') $false
+        & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -STA -ExecutionPolicy Bypass -File $configurator -State $stateRoot -JavaHome $javaRoot
+        return
+      }
+      if ($sceneryAction -eq 'Cancel') { return }
       $process = [Diagnostics.Process]::Start($start)
       try { $process.WaitForExit(); $exitCode = $process.ExitCode } finally { $process.Dispose() }
       if ($exitCode -ne 0) { throw "Java exited $exitCode. Review the preflight message or debug.log in $working." }
     } finally {
+      foreach ($handle in $sceneryLocks) { $handle.Dispose() }
       if ([IO.File]::Exists($argfilePath)) { [IO.File]::Delete($argfilePath) }
       if ([IO.File]::Exists($classpathPath)) { [IO.File]::Delete($classpathPath) }
     }
