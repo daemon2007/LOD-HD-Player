@@ -1176,6 +1176,8 @@ tasks.register('releaseInfrastructureTest', Test) {
   classpath = sourceSets.test.runtimeClasspath
   useJUnitPlatform()
   include '**/ReleaseInfrastructureTest.class'
+  include '**/FruegelReleaseTest.class'
+  include '**/FruegelModTest.class'
   include '**/SceneryLauncherTest.class'
   include '**/SceneryModsTest.class'
   include '**/UserAnimationCorrectionsTest.class'
