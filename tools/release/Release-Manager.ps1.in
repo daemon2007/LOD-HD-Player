@@ -1,7 +1,7 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param(
-  [Parameter(Mandatory)][ValidateSet('Setup','PlayHD','PlayNative','Verify','Repair','Uninstall','ImportSave','ExportSave')][string]$Action,
+  [Parameter(Mandatory)][ValidateSet('Setup','PlayHD','PlayNative','Verify','Repair','Uninstall','ImportSave','ExportSave','Backgrounds')][string]$Action,
   [string]$InstallRoot = (Join-Path $env:LOCALAPPDATA 'LOD HD Player Beta'),
   [string]$Archive,
   [string]$JavaHome,
