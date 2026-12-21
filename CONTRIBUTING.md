@@ -47,6 +47,11 @@ and substitute `studioFilesystemJunctionTest` for `studioUnitTest` above.
 - In-game Player smoke tests and Studio native actor, scene, or animation
   checks need a compatible NTSC-U game extraction from your own discs (or an
   existing compatible extraction). See the [Player setup guide](https://github.com/daemon2007/LOD-HD-Documentation/blob/main/PLAYER_INSTALL.md).
+- To verify the v1 Opus identity after XA extractor changes, use the retained
+  raw `LODXA00.XA` archive from your own NTSC-U extraction:
+  `.\gradlew.bat "-Dxa.locale.fixture=<absolute path to LODXA00.XA>" xaLocaleFixtureTest`.
+  The task is not part of contributor CI, which has no retail data. When run
+  explicitly, it reports a missing fixture as a local skip and fails in CI.
 - The Studio asset and packaged GUI tiers need prepared asset fixtures and a
   compatible extraction for their retail-backed checks. Packaged and interactive
   GUI checks also need a suitable Windows desktop. Some approved rigs and golden

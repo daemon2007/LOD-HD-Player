@@ -44,24 +44,25 @@ final class OpusTags {
     final ByteArrayOutputStream bos = new ByteArrayOutputStream();
 
     bos.writeBytes(MAGIC_SIGNATURE);
-    bos.write(this.vendorString.length());
-    bos.write(this.vendorString.length() >>> 8);
-    bos.write(this.vendorString.length() >>> 16);
-    bos.write(this.vendorString.length() >>> 24);
-    bos.writeBytes(this.vendorString.getBytes(StandardCharsets.UTF_8));
-
-    bos.write(this.comments.size());
-    bos.write(this.comments.size() >>> 8);
-    bos.write(this.comments.size() >>> 16);
-    bos.write(this.comments.size() >>> 24);
+    writeString(bos, this.vendorString);
+    writeInt(bos, this.comments.size());
     for(final String comment : this.comments) {
-      bos.write(comment.length());
-      bos.write(comment.length() >>> 8);
-      bos.write(comment.length() >>> 16);
-      bos.write(comment.length() >>> 24);
-      bos.writeBytes(comment.getBytes(StandardCharsets.UTF_8));
+      writeString(bos, comment);
     }
 
     return bos.toByteArray();
+  }
+
+  private static void writeString(final ByteArrayOutputStream output, final String value) {
+    final byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+    writeInt(output, bytes.length);
+    output.writeBytes(bytes);
+  }
+
+  private static void writeInt(final ByteArrayOutputStream output, final int value) {
+    output.write(value);
+    output.write(value >>> 8);
+    output.write(value >>> 16);
+    output.write(value >>> 24);
   }
 }

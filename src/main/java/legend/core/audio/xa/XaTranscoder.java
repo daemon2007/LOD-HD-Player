@@ -9,6 +9,7 @@ import org.lwjgl.util.opus.Opus;
 
 import java.nio.ByteBuffer;
 import java.nio.ShortBuffer;
+import java.util.Locale;
 
 public class XaTranscoder {
   private static final int[] POSITIVE_XA_ADPCM_TABLE = { 0, 60, 115, 98, 122 };
@@ -82,8 +83,8 @@ public class XaTranscoder {
       this.reset();
 
       this.opusFile = new OpusFile((byte)this.channels, PRE_SKIP, 37_800);
-      this.opusFile.addComment("tracknumber=%d".formatted(track + 1));
-      this.opusFile.addComment("totaltracks=%d".formatted(interleaveMode));
+      this.opusFile.addComment(String.format(Locale.ROOT, "tracknumber=%d", track + 1));
+      this.opusFile.addComment(String.format(Locale.ROOT, "totaltracks=%d", interleaveMode));
       this.opusFile.addComment("album=" + node.fullPath);
 
       for(int sector = 0; sector < channelSectorCount; sector++) {
