@@ -76,7 +76,7 @@ if ($Case -like 'v2-*') {
   $jarSha = (Get-FileHash -LiteralPath $jarPath -Algorithm SHA256).Hash.ToLowerInvariant()
   $seedPath = Join-Path (Split-Path $PSScriptRoot) 'scenery-seed.json'
   $seedObj = Get-Content -LiteralPath $seedPath -Raw | ConvertFrom-Json
-  if ($Case -in 'v2-verified','v2-changed','v2-native','v2-interactive-changed','v2-interactive-moved') {
+  if ($Case -in 'v2-verified','v2-changed','v2-native','v2-interactive-changed','v2-interactive-moved','v2-no-psmodulepath') {
     foreach ($m in $seedObj.modules) { if ($m.id -ceq 'seles_village') { $m.sha256 = $jarSha } }
   }
   $sceneryCatalogPath = Join-Path $Fixture 'fixture-seed.json'
@@ -178,6 +178,60 @@ try {
         $failure = $null
         try { $null = Resolve-SceneryLaunch $SceneryPack $stateRoot @($stateRoot,$sourceRoot,$root,$payloadRoot,$javaRoot) $false $false $sceneryLocks $sceneryInspectorCp $sceneryCatalogPath $null } catch { $failure = $_ }
         if (!$failure -or $failure.Exception.Message -notmatch 'HD Backgrounds problem:.*HD Backgrounds\.cmd') { throw "Unexpected unattended failure: $failure" }
+        continue
+      }
+      if ($Case -eq 'v2-no-psmodulepath') {
+        if ($name -ne 'Launch-HDRelease.ps1') { continue }
+        $shadowModules = Join-Path $Fixture 'shadow-psmodules'
+        $shadowUtility = Join-Path $shadowModules 'Microsoft.PowerShell.Utility'
+        [void][IO.Directory]::CreateDirectory($shadowUtility)
+        @'
+@{
+  GUID = '1DA87E53-152B-403E-98DC-74D7B4D63D59'
+  ModuleVersion = '7.0.0.0'
+  CompatiblePSEditions = @('Core')
+  PowerShellVersion = '3.0'
+  CmdletsToExport = @('ConvertFrom-Json', 'Get-FileHash', 'Add-Member', 'Get-Member', 'Select-Object', 'Sort-Object', 'Write-Output', 'Write-Host', 'Format-List', 'Out-String', 'Select-String', 'ConvertTo-Json')
+  FunctionsToExport = @()
+  AliasesToExport = @()
+  NestedModules = @('Microsoft.PowerShell.Commands.Utility.dll')
+}
+'@ | Set-Content -LiteralPath (Join-Path $shadowUtility 'Microsoft.PowerShell.Utility.psd1') -Encoding UTF8
+        $probeScript = Join-Path $Fixture 'probe-launch-nomod.ps1'
+        @'
+param([string]$LauncherPath,[string]$ScriptDir,[string]$External,[string]$StateRoot,[string]$JavaHomeDir,[string]$InspectorCp,[string]$CatalogPath)
+$ErrorActionPreference = 'Stop'
+if (Get-Command Get-FileHash -ErrorAction SilentlyContinue) { throw 'Expected Get-FileHash to be unavailable under shadowed PSModulePath' }
+$tokens = $errors = $null
+$tree = [Management.Automation.Language.Parser]::ParseFile($LauncherPath,[ref]$tokens,[ref]$errors)
+if ($errors.Count) { throw $errors[0] }
+$wanted = @('Get-OrdinaryPath','Assert-Disjoint','Get-SceneryArguments')
+foreach ($fn in $tree.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in $wanted},$true)) {
+  $fnText = $fn.Extent.Text.Replace('$PSScriptRoot', ("'" + $ScriptDir.Replace("'", "''") + "'"))
+  . ([scriptblock]::Create($fnText))
+}
+$javaRoot = $JavaHomeDir
+$locks = [Collections.Generic.List[IO.FileStream]]::new()
+try {
+  $extra = @(Get-SceneryArguments $null $StateRoot @($StateRoot) $false $locks $InspectorCp $CatalogPath)
+  $actual = ($extra -join ' ') + ' @baseline.args'
+  $expected = ('"-Dscenery.module.seles_village={0}\mods\SelesVillage-v01.jar" "-Dscenery.managed=seles_village" @baseline.args' -f $External)
+  if ($actual -cne $expected) { throw "Unexpected args: $actual" }
+  if ($locks.Count -ne 1) { throw "Expected 1 pinned lock, got $($locks.Count)" }
+} finally {
+  foreach ($h in $locks) { $h.Dispose() }
+}
+if (Get-Command Get-FileHash -ErrorAction SilentlyContinue) { throw 'Expected Get-FileHash to remain unavailable after scenery launch resolution' }
+'@ | Set-Content -LiteralPath $probeScript -Encoding UTF8
+        $oldModPath = $env:PSModulePath
+        $ps51Exe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        try {
+          $env:PSModulePath = "$shadowModules;$oldModPath"
+          $probeOut = & $ps51Exe -NoProfile -ExecutionPolicy Bypass -File $probeScript $path $scriptDir $external $stateRoot $javaHomeDir $sceneryInspectorCp $sceneryCatalogPath 2>&1
+          if ($LASTEXITCODE -ne 0) { throw "Shadowed PSModulePath launch probe failed (exit $LASTEXITCODE): $($probeOut -join [Environment]::NewLine)" }
+        } finally {
+          $env:PSModulePath = $oldModPath
+        }
         continue
       }
       $env:LOD_HD_UNATTENDED = '1'

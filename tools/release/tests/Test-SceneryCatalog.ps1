@@ -126,3 +126,61 @@ $profile.modules[0].sha256 = (Get-FileHash $renamed).Hash.ToLowerInvariant()
 Assert-Rejected { Resolve-Test } 'Consent required'
 $profile.modules[0].id = 'unknown'
 Assert-Rejected { Resolve-Test } 'Unsupported'
+# Verify hashing works in Windows PowerShell 5.1 even when a PowerShell 7 Utility manifest shadows Get-FileHash.
+$shadowModules = Join-Path $Scratch 'shadow-psmodules'
+$shadowUtility = Join-Path $shadowModules 'Microsoft.PowerShell.Utility'
+[void][IO.Directory]::CreateDirectory($shadowUtility)
+@'
+@{
+  GUID = '1DA87E53-152B-403E-98DC-74D7B4D63D59'
+  ModuleVersion = '7.0.0.0'
+  CompatiblePSEditions = @('Core')
+  PowerShellVersion = '3.0'
+  CmdletsToExport = @('ConvertFrom-Json', 'Get-FileHash', 'Add-Member', 'Get-Member', 'Select-Object', 'Sort-Object', 'Write-Output', 'Write-Host', 'Format-List', 'Out-String', 'Select-String', 'ConvertTo-Json')
+  FunctionsToExport = @()
+  AliasesToExport = @()
+  NestedModules = @('Microsoft.PowerShell.Commands.Utility.dll')
+}
+'@ | Set-Content -LiteralPath (Join-Path $shadowUtility 'Microsoft.PowerShell.Utility.psd1') -Encoding UTF8
+$shaObj = [Security.Cryptography.SHA256]::Create()
+try {
+  $stream = [IO.File]::OpenRead($renamed)
+  try { $expectedSha = [BitConverter]::ToString($shaObj.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() }
+  finally { $stream.Dispose() }
+} finally { $shaObj.Dispose() }
+$seedNoMod = Read-SceneryJson $fixtureSeedPath
+foreach ($m in $seedNoMod.modules) { if ($m.id -ceq 'seles_village') { $m.sha256 = $expectedSha } }
+$seedNoModPath = Join-Path $Scratch 'fixture-seed-nomod.json'
+Write-SceneryJson $seedNoModPath $seedNoMod
+$helperFile = Join-Path (Split-Path $PSScriptRoot) 'Scenery-Configuration.ps1'
+$probeScript = Join-Path $Scratch 'probe-no-psmodulepath.ps1'
+@'
+param([string]$Helper,[string]$Pack,[string]$State,[string]$JavaHome,[string]$InspectorCp,[string]$SeedPath,[string]$ExpectedSha)
+$ErrorActionPreference = 'Stop'
+if (Get-Command Get-FileHash -ErrorAction SilentlyContinue) { throw 'Expected Get-FileHash to be unavailable under shadowed PSModulePath' }
+. $Helper
+$unlocked = @(Get-SceneryInventory $Pack $State $JavaHome @('seles_village') $null $InspectorCp $SeedPath)
+if ($unlocked.Count -ne 1 -or $unlocked[0].status -cne 'Verified' -or $unlocked[0].sha256 -cne $ExpectedSha) {
+  throw "Unlocked inventory failed: $($unlocked | ConvertTo-Json -Compress)"
+}
+$locks = [Collections.Generic.List[IO.FileStream]]::new()
+try {
+  $locked = @(Get-SceneryInventory $Pack $State $JavaHome @('seles_village') $locks $InspectorCp $SeedPath)
+  if ($locked.Count -ne 1 -or $locked[0].status -cne 'Verified' -or $locked[0].sha256 -cne $ExpectedSha -or $locks.Count -ne 1) {
+    throw "Locked inventory failed: count=$($locks.Count) $($locked | ConvertTo-Json -Compress)"
+  }
+} finally {
+  foreach ($h in $locks) { $h.Dispose() }
+}
+if (Get-Command Get-FileHash -ErrorAction SilentlyContinue) { throw 'Expected Get-FileHash to remain unavailable after scenery inventory' }
+'@ | Set-Content -LiteralPath $probeScript -Encoding UTF8
+$oldModPath = $env:PSModulePath
+$ps51Exe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+try {
+  $env:PSModulePath = "$shadowModules;$oldModPath"
+  $probeOut = & $ps51Exe -NoProfile -ExecutionPolicy Bypass -File $probeScript $helperFile $pack $state $JavaHome $InspectorClasspath $seedNoModPath $expectedSha 2>&1
+  if ($LASTEXITCODE -ne 0) { throw "Shadowed PSModulePath probe failed (exit $LASTEXITCODE): $($probeOut -join [Environment]::NewLine)" }
+} finally {
+  $env:PSModulePath = $oldModPath
+}
+Write-Output 'PASS hashing without Get-FileHash (shadowed PSModulePath)'
