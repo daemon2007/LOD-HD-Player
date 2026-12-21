@@ -62,7 +62,7 @@ Copy saves explicitly using `-Action ImportSave` or `-Action ExportSave`. For im
   -SaveDestination 'My Campaign/start.dsav'
 ```
 
-Use `Get-FileHash -Algorithm SHA256 -LiteralPath 'D:\Downloads\LOD-HD-Player-v0.1.6-beta-win64.zip'` and compare the result with the checksum in `LOD-HD-Player-v0.1.6-beta-SHA256SUMS.txt`.
+Use `Get-FileHash -Algorithm SHA256 -LiteralPath 'D:\Downloads\LOD-HD-Player-v0.1.8-beta-win64.zip'` and compare the result with the checksum in `LOD-HD-Player-v0.1.8-beta-SHA256SUMS.txt`.
 
 </details>
 
