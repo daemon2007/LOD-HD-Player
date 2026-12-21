@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path (Split-Path $PSScriptRoot) 'Scenery-Configuration.ps1')
 if (Test-Path -LiteralPath $Scratch) { throw 'Choose an unused test directory.' }
 $state = Join-Path $Scratch 'state'
-$pack = Join-Path $Scratch 'pack with spaces'
+$pack = Join-Path $Scratch ('pack with spaces ' + [char]0x8cc7 + [char]0x683c)
 $mods = Join-Path $pack 'mods'
 $classes = Join-Path $Scratch 'classes'
 foreach ($dir in $state,$mods,$classes,(Join-Path $state 'mods')) { [void][IO.Directory]::CreateDirectory($dir) }
@@ -27,8 +27,10 @@ $provider = Join-Path $Scratch 'SelesVillage.java'
 & "$JavaHome/bin/javac.exe" -proc:none -d $classes $annotation $provider
 if ($LASTEXITCODE) { throw 'Fixture compilation failed.' }
 $jar = Join-Path $mods 'replacement.jar'
-& "$JavaHome/bin/jar.exe" cf $jar -C $classes seraphim
+$asciiJar = Join-Path $Scratch 'fixture.jar'
+& "$JavaHome/bin/jar.exe" cf $asciiJar -C $classes seraphim
 if ($LASTEXITCODE) { throw 'Fixture packaging failed.' }
+[IO.File]::Move($asciiJar,$jar)
 $entries = @(Get-SceneryInventory $pack $state $JavaHome)
 $selection = @($entries | Where-Object status -eq 'Experimental')
 Assert-Case ($entries.Count -eq 10 -and $selection.Count -eq 1 -and $selection[0].id -ceq 'seles_village') 'annotation read without initialization'
@@ -49,8 +51,10 @@ Assert-Rejected { Resolve-Test } 'conflicting'
 Assert-Rejected { Resolve-Test } 'conflicting'
 [IO.File]::Move((Join-Path $state 'mods/ordinary.jar'),(Join-Path $Scratch 'outside.jar'))
 [IO.File]::WriteAllText((Join-Path $classes 'extra.txt'),'changed')
-& "$JavaHome/bin/jar.exe" uf $renamed -C $classes extra.txt
+[IO.File]::Move($renamed,$asciiJar)
+& "$JavaHome/bin/jar.exe" uf $asciiJar -C $classes extra.txt
 if ($LASTEXITCODE) { throw 'Fixture update failed.' }
+[IO.File]::Move($asciiJar,$renamed)
 Assert-Rejected { Resolve-Test } 'changed'
 $profile.modules[0].sha256 = (Get-FileHash $renamed).Hash.ToLowerInvariant()
 Assert-Rejected { Resolve-Test } 'Consent required'

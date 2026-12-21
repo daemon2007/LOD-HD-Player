@@ -18,7 +18,7 @@ final class SceneryInspect {
   public static void main(final String[] args) throws IOException {
     final var parser = ClassFile.of();
     for(final String arg : args) {
-      final Path root = Path.of(arg);
+      final Path root = Path.of(new String(Base64.getDecoder().decode(arg), StandardCharsets.UTF_8));
       if(!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) {
         throw new IOException("Invalid mod directory: " + root);
       }

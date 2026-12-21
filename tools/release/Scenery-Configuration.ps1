@@ -51,7 +51,9 @@ function Get-SceneryInventory([string]$Pack,[string]$State,[string]$JavaHome,[st
   $start.RedirectStandardOutput = $true
   $start.WorkingDirectory = $PSScriptRoot
   foreach ($key in 'JAVA_TOOL_OPTIONS','_JAVA_OPTIONS','JDK_JAVA_OPTIONS','CLASSPATH') { $start.EnvironmentVariables.Remove($key) }
-  $start.Arguments = '-Djoml.nounsafe=true --source 25 "' + $source + '" "' + ($folders -join '" "') + '"'
+  # Windows Java launchers can transcode process arguments through the system code page.
+  $encoded = foreach ($folder in $folders) { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($folder)) }
+  $start.Arguments = '-Djoml.nounsafe=true --source 25 SceneryInspect.java ' + ($encoded -join ' ')
   $process = [Diagnostics.Process]::Start($start)
   try {
     $lines = $process.StandardOutput.ReadToEnd()
