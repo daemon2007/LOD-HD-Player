@@ -173,6 +173,17 @@ Pass 'Network manifest failure via a closed loopback proxy'
 
 # Release discovery, run from the installed manager's own functions with the download replaced by fixtures.
 $tree = [Management.Automation.Language.Parser]::ParseFile((Join-Path $Scratch 'media14/Release-Manager.ps1'),[ref]$null,[ref]$null)
+& {
+  $installedFront = @()
+  . ([ScriptBlock]::Create($tree.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Test-ManagedPath' }, $true).Extent.Text))
+  foreach ($path in 'state/scenery.json','state/SCENERY.JSON','state/scenery-trust','state/scenery-trust/consent/example.json') {
+    Check (!(Test-ManagedPath $path)) "Installer claimed user data $path"
+  }
+  foreach ($path in 'state/scenery.json.example','state/scenery-trusted/example.json','runtime/scenery.json') {
+    Check (Test-ManagedPath $path) "Ownership exception too broad for $path"
+  }
+}
+Pass 'Manager excludes only player-owned scenery paths'
 $discovery = & {
   param($Tree, $Root)
   $utf8 = [Text.UTF8Encoding]::new($false, $true)
@@ -263,7 +274,17 @@ function PlayerData {
 }
 $data = @(PlayerData)
 Check ($data.Count -ge 5) 'Player data fixture missing'
+function Add-SceneryFixture([string]$Base) {
+  Put $Base 'state/scenery.json' '{"schemaVersion":2,"enabled":false}'
+  Put $Base 'state/scenery-trust/consent/example.json' '{"revision":7}'
+}
+function Assert-SceneryFixture([string]$Base) {
+  Check ((Read-Text $Base 'state/scenery.json') -ceq '{"schemaVersion":2,"enabled":false}') 'Scenery preferences changed'
+  Check ((Read-Text $Base 'state/scenery-trust/consent/example.json') -ceq '{"revision":7}') 'Scenery trust data changed'
+}
+Add-SceneryFixture $root
 $log = Update 'upgrade-through-wrapper' 'v15'
+Assert-SceneryFixture $root
 Check ($log -match 'Preserved modified file: .*replaced\.bin') $log
 Check ($log -match 'Preserved modified file: .*removed-edited\.bin') $log
 Check ((Installed $root) -eq 'sc-hd-player-v0.1.5-beta') 'Update wrapper did not activate v0.1.5'
@@ -314,7 +335,9 @@ Verify 'legacy-custom-now-v14' $oldCustom
 Check (!(Compare-Object $old @(Snapshot $legacy))) 'Original legacy save source changed'
 Pass 'Setup upgrades a prior managed receipt at a custom root'
 
+Add-SceneryFixture $oldCustom
 $null = Invoke-Case 'uninstall-upgraded-legacy' (Join-Path $oldCustom 'Uninstall.cmd') @()
+Assert-SceneryFixture $oldCustom
 $null = Invoke-Case 'reinstall-upgraded-legacy' $setup ($prereqs + @('-InstallRoot',$oldCustom)) 0 'Y'
 Put $oldCustom 'state/saves/Old Campaign/start.dsav' 'new save progress'
 $null = Invoke-Case 'uninstall-after-save-copy' (Join-Path $oldCustom 'Uninstall.cmd') @()

@@ -1,6 +1,6 @@
 function Test-ManagedPath([string]$Path) {
   $Path -cmatch '^runtime/.+' -or $Path -cin $installedFront -or
-    ($Path -cmatch '^state/.+' -and $Path -inotmatch '^state/(config\.conf|saves|mods|corrections|corrections\.disabled|user-packages|\.launch)(/|$)')
+    ($Path -cmatch '^state/.+' -and $Path -inotmatch '^state/(scenery\.json|scenery-trust|config\.conf|saves|mods|corrections|corrections\.disabled|user-packages|\.launch)(/|$)')
 }
 
 $zip = $null
