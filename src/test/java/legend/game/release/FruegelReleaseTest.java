@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -22,6 +23,7 @@ import java.util.regex.Pattern;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -96,14 +98,56 @@ final class FruegelReleaseTest {
     assertTrue(fruegelAssets.contains(PREFIX + "fruegelFieldArmed/club/manifest.json"));
     assertTrue(fruegelAssets.contains(PREFIX + "fruegelFieldUnarmed/manifest.json"));
 
-    final String pkg = System.getProperty("m32b.package", "");
-    if(!pkg.isBlank()) {
-      final Path runtime = Path.of(pkg);
+    final Path runtime = StagedPackageInput.decode(System.getProperty("m32b.package"));
+    if(runtime != null) {
       for(final String key : fruegelAssets) {
         final Path file = runtime.resolve(key);
         assertTrue(Files.isRegularFile(file), "Missing staged package asset: " + key);
         assertEquals(assets.get(key).getAsString(), sha256(file), "Staged asset hash mismatch: " + key);
       }
+    }
+  }
+
+  private static String encodePackagePath(final Path path) {
+    return Base64.getEncoder().encodeToString(path.toString().getBytes(StandardCharsets.UTF_8));
+  }
+
+  @Test
+  void decodesUtf8Base64PackagePath(@TempDir final Path root) throws IOException {
+    final Path path = Files.createDirectory(root.resolve("staged \u8cc7\u683c"));
+    assertEquals(path, StagedPackageInput.decode(encodePackagePath(path)));
+  }
+
+  @Test
+  void blankOrAbsentPackagePathOmitsStagedChecks() {
+    assertNull(StagedPackageInput.decode(null));
+    assertNull(StagedPackageInput.decode(""));
+    assertNull(StagedPackageInput.decode(" \t"));
+  }
+
+  @Test
+  void rejectsInvalidBase64PackagePath() {
+    final IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+      () -> StagedPackageInput.decode("not base64!"));
+    assertTrue(error.getMessage().contains("m32b.package must be Base64-encoded"));
+  }
+
+  @Test
+  void rejectsInvalidUtf8PackagePath() {
+    final String invalidUtf8 = Base64.getEncoder().encodeToString(new byte[] {(byte)0xff});
+    final IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+      () -> StagedPackageInput.decode(invalidUtf8));
+    assertTrue(error.getMessage().contains("m32b.package must decode to valid UTF-8"));
+  }
+
+  @Test
+  void rejectsPackagePathThatIsNotAnExistingDirectory(@TempDir final Path root) throws IOException {
+    final Path missing = root.resolve("missing");
+    final Path file = Files.createFile(root.resolve("file"));
+    for(final Path path : List.of(missing, file)) {
+      final IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+        () -> StagedPackageInput.decode(encodePackagePath(path)));
+      assertTrue(error.getMessage().contains("m32b.package must resolve to an existing directory"));
     }
   }
 
