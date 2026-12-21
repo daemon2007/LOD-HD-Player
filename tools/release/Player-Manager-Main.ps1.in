@@ -1,6 +1,15 @@
 function Test-ManagedPath([string]$Path) {
-  $Path -cmatch '^runtime/.+' -or $Path -cin $installedFront -or
+  $Path -cmatch '^runtime/.+' -or $Path -cin $installedFront -or $Path -ceq 'HD Backgrounds.cmd' -or
     ($Path -cmatch '^state/.+' -and $Path -inotmatch '^state/(scenery\.json|scenery-trust|config\.conf|saves|mods|corrections|corrections\.disabled|user-packages|\.launch)(/|$)')
+}
+
+function Show-BackgroundsHint($Index, [string]$Root) {
+  if ($Index.files.path -cnotcontains 'HD Backgrounds.cmd') { return }
+  Write-Host "Optional backgrounds: open $Root\HD Backgrounds.cmd before Play HD."
+  if ($Action -eq 'Setup' -and $env:LOD_HD_UNATTENDED -ne '1' -and
+      [Environment]::UserInteractive -and ![Console]::IsInputRedirected -and ![Console]::IsOutputRedirected) {
+    $null = Read-Host 'Press Enter to finish'
+  }
 }
 
 $zip = $null
@@ -167,7 +176,6 @@ try {
     'ImportSave' { Copy-Save $root $SaveSource $SaveDestination $true }
     'ExportSave' { Copy-Save $root $SaveSource $SaveDestination $false }
   }
-  exit 0
 } catch {
   [Console]::Error.WriteLine("LOD HD Player: $($_.Exception.Message)")
   exit 2
@@ -177,3 +185,7 @@ try {
   if ($zip) { $zip.Dispose() }
   if ($mediaStream) { $mediaStream.Dispose() }
 }
+# A user can immediately open the advertised command while Setup is still visible.
+# Release the operation and game locks before waiting for input.
+if ($Action -eq 'Setup') { Show-BackgroundsHint $index $root }
+exit 0

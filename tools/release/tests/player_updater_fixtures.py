@@ -31,6 +31,7 @@ def fixtures(output):
         'state/patches/changed.txt': b'original patch',
     }
     upgrade = dict(initial)
+    upgrade['runtime/HD Backgrounds.cmd'] = (Path(__file__).parents[1] / 'HD Backgrounds.cmd').read_bytes()
     upgrade['runtime/replaced.bin'] = b'new content'
     upgrade['runtime/updated-clean.bin'] = b'new clean content'
     upgrade['runtime/new/deep/added.bin'] = b'new file'

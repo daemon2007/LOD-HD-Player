@@ -33,6 +33,21 @@ function Assert-Rejected([scriptblock]$Action,[string]$Pattern) {
   }
   throw "Expected rejection: $Pattern"
 }
+Assert-Case ((Resolve-SceneryPackInput (' "' + $pack + '" ')) -ceq (Resolve-SceneryPackInput $pack)) 'quoted Explorer paste and typed path agree'
+Assert-Rejected { Resolve-SceneryPackInput "$pack\mods\.." } 'traversal'
+Assert-Rejected { Resolve-SceneryPackInput '\\server\pack' } 'local path'
+Assert-Rejected { Resolve-SceneryPackInput $mods } 'parent folder'
+$junction = Join-Path $Scratch 'linked pack'
+$null = New-Item -ItemType Junction -Path $junction -Target $pack
+Assert-Rejected { Resolve-SceneryPackInput $junction } 'Linked scenery path'
+Assert-Case ((Get-ScenerySummary 0) -match '0 selected.*turn backgrounds off') 'zero selection explains Off'
+Assert-Case ((Get-ScenerySummary 10) -match '10 of 10') 'all selections counted'
+Assert-Case (Confirm-SceneryRescan $false { throw 'clean rescan prompted' }) 'clean rescan'
+Assert-Case (!(Confirm-SceneryRescan $true { param($message)
+  if ($message -notmatch 'discard your unsaved selections') { throw 'Missing rescan warning' }
+  return $false
+})) 'declining rescan preserves selections'
+Assert-Case (Confirm-SceneryRescan $true { $true }) 'explicit discard allows rescan'
 $annotation = Join-Path $Scratch 'Mod.java'
 $provider = Join-Path $Scratch 'SelesVillage.java'
 [IO.File]::WriteAllText($annotation,'package org.legendofdragoon.modloader; @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME) public @interface Mod { String id(); }')
@@ -52,6 +67,32 @@ $fixtureSeed = Read-SceneryJson (Join-Path (Split-Path $PSScriptRoot) 'scenery-s
 foreach ($m in $fixtureSeed.modules) { if ($m.id -ceq 'seles_village') { $m.sha256 = $selection[0].sha256 } }
 $fixtureSeedPath = Join-Path $Scratch 'fixture-seed.json'
 Write-SceneryJson $fixtureSeedPath $fixtureSeed
+# Run the shipping WinForms handlers without a modal window or changing the clipboard.
+$configurator = Join-Path (Split-Path $PSScriptRoot) 'Scenery-Configurator.ps1'
+$source = [IO.File]::ReadAllText($configurator)
+$end = $source.IndexOf('try { [void]$form.ShowDialog()')
+if ($end -lt 0) { throw 'Missing configurator entry point' }
+$source = $source.Substring(0,$end).Replace('$PSScriptRoot',("'" + (Split-Path $PSScriptRoot).Replace("'","''") + "'"))
+$source = $source.Replace('Get-SceneryInventory $candidate $State $JavaHome','Get-SceneryInventory $candidate $State $JavaHome $null $null $InspectorClasspath $fixtureSeedPath')
+& {
+  . ([scriptblock]::Create($source)) -State $state -JavaHome $JavaHome
+  try {
+    if ($folder.ReadOnly -or !$folder.ShortcutsEnabled) { throw 'Paste disabled' }
+    $folder.SelectedText = '"' + $pack + '"'
+    Show-Inventory
+    Assert-Case ($save.Enabled -and $summary.Text -match '0 selected' -and $folder.Text -ceq $pack) 'pasted pack scanned with zero selection'
+    $verifiedBox = @($boxes | Where-Object Enabled)[0]
+    $verifiedBox.Checked = $true
+    Assert-Case ($ui.dirty -and $summary.Text -match '1 of 10') 'checkbox updates rescan warning state and summary'
+    $folder.Text = "$pack\.."
+    Assert-Case (!$save.Enabled -and !$verifiedBox.Enabled) 'path edits invalidate pending Save'
+    $pickerSource = (Get-Command Select-PackFolder).ScriptBlock.Ast.Find({
+      param($n) $n -is [Management.Automation.Language.StringConstantExpressionAst] -and $n.Value.StartsWith('using System;')
+    },$true)
+    Add-Type -TypeDefinition $pickerSource.Value
+    Assert-Case ($null -ne ('SceneryFolderPicker' -as [type])) 'Explorer picker compiles on Windows PowerShell'
+  } finally { $form.Dispose() }
+}
 $locks = [Collections.Generic.List[IO.FileStream]]::new()
 try {
   $verified = @(Get-SceneryInventory $pack $state $JavaHome @('seles_village') $locks $InspectorClasspath $fixtureSeedPath)
