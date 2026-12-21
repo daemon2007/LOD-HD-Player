@@ -34,14 +34,30 @@ function Write-SceneryJson([string]$Path,$Data) {
   } finally { if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) } }
 }
 
-function Get-SceneryInventory([string]$Pack,[string]$State,[string]$JavaHome,[string[]]$Only) {
+function Resolve-SceneryInspectorClasspath([string]$ExplicitClasspath) {
+  if ($ExplicitClasspath) {
+    $item = Get-Item -LiteralPath $ExplicitClasspath -Force -ErrorAction Stop
+    return (Resolve-SceneryPath $ExplicitClasspath $item.PSIsContainer)
+  }
+  $lock = Read-SceneryJson (Join-Path $PSScriptRoot 'runtime-lock.json')
+  if ($lock.classpath -isnot [array] -or !$lock.classpath.Count -or
+      $lock.classpath[0].role -cne 'engine' -or
+      $lock.classpath[0].path -cnotmatch '^lod-game-[0-9a-f]{40}\.jar$') {
+    throw 'Missing or invalid engine JAR in runtime-lock.json.'
+  }
+  $null = Resolve-SceneryPath (Join-Path $PSScriptRoot $lock.classpath[0].path) $false
+  return $lock.classpath[0].path
+}
+
+function Get-SceneryInventory([string]$Pack,[string]$State,[string]$JavaHome,[string[]]$Only,$Locks,[string]$InspectorClasspath,[string]$CatalogPath) {
   $root = Resolve-SceneryPath $Pack $true
   $statePath = Resolve-SceneryPath $State $true
   $mods = Resolve-SceneryPath (Join-Path $root 'mods') $true
   $ordinary = Join-Path $statePath 'mods'
   $java = Resolve-SceneryPath (Join-Path $JavaHome 'bin/java.exe') $false
-  $source = Resolve-SceneryPath (Join-Path $PSScriptRoot 'SceneryInspect.java') $false
-  $seed = Read-SceneryJson (Join-Path $PSScriptRoot 'scenery-seed.json')
+  $cp = Resolve-SceneryInspectorClasspath $InspectorClasspath
+  $seedPath = if ($CatalogPath) { $CatalogPath } else { Join-Path $PSScriptRoot 'scenery-seed.json' }
+  $seed = Read-SceneryJson $seedPath
   if ($seed.revision -ne 1 -or $seed.modules.Count -ne 10) { throw 'Unexpected scenery seed catalog.' }
   $folders = @($mods)
   if (Test-Path -LiteralPath $ordinary) { $folders += Resolve-SceneryPath $ordinary $true }
@@ -53,12 +69,13 @@ function Get-SceneryInventory([string]$Pack,[string]$State,[string]$JavaHome,[st
   foreach ($key in 'JAVA_TOOL_OPTIONS','_JAVA_OPTIONS','JDK_JAVA_OPTIONS','CLASSPATH') { $start.EnvironmentVariables.Remove($key) }
   # Windows Java launchers can transcode process arguments through the system code page.
   $encoded = foreach ($folder in $folders) { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($folder)) }
-  $start.Arguments = '-Djoml.nounsafe=true --source 25 SceneryInspect.java ' + ($encoded -join ' ')
+  $quotedCp = if ($cp -match '\s') { '"' + $cp + '"' } else { $cp }
+  $start.Arguments = '-Djoml.nounsafe=true -cp ' + $quotedCp + ' legend.game.release.SceneryInspect ' + ($encoded -join ' ')
   $process = [Diagnostics.Process]::Start($start)
   try {
     $lines = $process.StandardOutput.ReadToEnd()
     $process.WaitForExit()
-    if ($process.ExitCode) { throw 'Could not inspect mod declarations. Check the mod directories and JDK 25.' }
+    if ($process.ExitCode) { throw 'Could not inspect mod declarations. Check the mod directories and Java 25 installation.' }
   } finally { $process.Dispose() }
   $records = foreach ($line in $lines.Split([char]10)) {
     if (!$line.Trim()) { continue }
@@ -83,8 +100,14 @@ function Get-SceneryInventory([string]$Pack,[string]$State,[string]$JavaHome,[st
       } else {
         $file = Resolve-SceneryPath $row.path $false
         $result.file = 'mods\' + $leaf
-        $result.sha256 = (Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
-        $result.status = if ($result.sha256 -ceq $entry.sha256) { 'Seed' } else { 'Experimental' }
+        if ($null -ne $Locks) {
+          $inputFile = [IO.File]::OpenRead($file)
+          $Locks.Add($inputFile)
+          $result.sha256 = (Get-FileHash -InputStream $inputFile -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
+        } else {
+          $result.sha256 = (Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
+        }
+        $result.status = if ($result.sha256 -ceq $entry.sha256) { 'Verified' } else { 'Experimental' }
       }
     }
     [pscustomobject]$result
@@ -105,7 +128,7 @@ function Save-SceneryProfile([string]$State,[string]$Pack,[object[]]$Selection,[
   $settings = [ordered]@{schemaVersion=2;enabled=($Selection.Count -gt 0);packRoot=$Pack;preset=$Preset;modules=@()}
   $seen = @{}
   foreach ($entry in $Selection) {
-    if ($entry.status -cnotin 'Seed','Experimental' -or $entry.id -cnotmatch '\A[a-z][a-z0-9_]*\z' -or
+    if ($entry.status -cnotin 'Verified','Experimental' -or $entry.id -cnotmatch '\A[a-z][a-z0-9_]*\z' -or
         $entry.sha256 -cnotmatch '\A[0-9a-f]{64}\z' -or $seen.ContainsKey($entry.id)) { throw 'Invalid scenery selection.' }
     $seen[$entry.id] = $true
     if ($entry.status -eq 'Experimental' -and !(Test-SceneryConsent $statePath $entry)) {
@@ -123,10 +146,10 @@ function Save-SceneryProfile([string]$State,[string]$Pack,[object[]]$Selection,[
   Write-SceneryJson (Join-Path $statePath 'scenery.json') $settings
 }
 
-function Get-ScenerySelection($Settings,[string]$Pack,[string]$State,[string]$JavaHome) {
+function Get-ScenerySelection($Settings,[string]$Pack,[string]$State,[string]$JavaHome,$Locks,[string]$InspectorClasspath,[string]$CatalogPath) {
   if ($Settings.modules -isnot [array] -or $Settings.PSObject.Properties['arena']) { throw 'Invalid field scenery profile.' }
   $wanted = @($Settings.modules | Where-Object enabled | ForEach-Object { $_.id })
-  $inventory = if ($wanted.Count) { Get-SceneryInventory $Pack $State $JavaHome $wanted }
+  $inventory = if ($wanted.Count) { Get-SceneryInventory $Pack $State $JavaHome $wanted $Locks $InspectorClasspath $CatalogPath }
   $seen = @{}
   $selected = foreach ($module in $Settings.modules) {
     if ($module.id -isnot [string] -or $module.enabled -isnot [bool] -or $seen.ContainsKey($module.id)) { throw 'Invalid or duplicate scenery entry.' }
@@ -135,7 +158,7 @@ function Get-ScenerySelection($Settings,[string]$Pack,[string]$State,[string]$Ja
     $entry = @($inventory | Where-Object id -CEQ $module.id)
     if ($entry.Count -ne 1) { throw "Unsupported scenery provider: $($module.id)" }
     $item = $entry[0]
-    if ($item.status -cnotin 'Seed','Experimental' -or $module.sha256 -isnot [string] -or $item.sha256 -cne $module.sha256) {
+    if ($item.status -cnotin 'Verified','Experimental' -or $module.sha256 -isnot [string] -or $item.sha256 -cne $module.sha256) {
       throw "Missing, conflicting or changed scenery provider: $($module.id). Rescan in HD Backgrounds."
     }
     if ($item.status -eq 'Experimental' -and !(Test-SceneryConsent $State $item)) { throw "Consent required for $($module.id)" }

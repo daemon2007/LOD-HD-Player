@@ -1,7 +1,9 @@
+package legend.game.release;
+
 import java.io.IOException;
 import java.lang.classfile.AnnotationValue;
-import java.lang.classfile.ClassFile;
 import java.lang.classfile.Attributes;
+import java.lang.classfile.ClassFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -10,10 +12,12 @@ import java.util.Base64;
 import java.util.HashSet;
 import java.util.zip.ZipFile;
 
-// Run with the Player JDK. The inspected JARs are data, never classpath entries.
-final class SceneryInspect {
+/** Reads {@code @Mod} provider declarations without initializing JAR classes or requiring {@code jdk.compiler}. */
+public final class SceneryInspect {
   private static final String MOD = "Lorg/legendofdragoon/modloader/Mod;";
   private static final int LIMIT = 8 * 1024 * 1024;
+
+  private SceneryInspect() { }
 
   public static void main(final String[] args) throws IOException {
     final var parser = ClassFile.of();
