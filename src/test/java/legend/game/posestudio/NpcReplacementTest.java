@@ -7,6 +7,7 @@ import legend.game.combat.hd.UrobolusFieldHdModel;
 import legend.game.combat.hd.UserBattleReplacement;
 import legend.game.combat.hd.UserFieldReplacement;
 import legend.game.devbridge.NativeAssetIdentity;
+import legend.game.npc.BuiltInNpcs;
 import legend.game.npc.NpcRegistry;
 import legend.game.submap.NpcFieldDraw;
 import legend.game.npc.NpcAnalysisProfile;
@@ -369,6 +370,120 @@ class NpcReplacementTest {
     UserNpcReplacement.submitNpc(model);
     assertFalse(UserNpcReplacement.watches(model));
     assertTrue(NpcTargetSnapshot.reservedModel(legend.game.submap.fieldparty.FieldPartyModel.LLOYD_CLOAKED.nativeSha()));
+  }
+
+  /** A release folder and catalog holding one built-in batch, made the way the batch tool makes them. */
+  private com.google.gson.JsonObject release(final Path root, final String batch, final NpcRule.Scope scope, final byte[] glb) throws IOException {
+    final Path author = Files.createDirectories(this.state.resolve("author-" + batch));
+    final var pkg = NpcRegistry.installAnalysis(author, batch + "-body", this.profile(), glb);
+    final Path folder = Files.createDirectories(root.resolve("assets/npc/" + batch));
+    Files.move(author.resolve(NpcRegistry.DIRECTORY).resolve(pkg.id()), folder.resolve(pkg.id()));
+    final var assets = new com.google.gson.JsonObject();
+    for(final String name : List.of("manifest.json", "profile.json", "source.glb")) {
+      assets.addProperty("assets/npc/" + batch + '/' + pkg.id() + '/' + name, "manifest.json".equals(name) ? pkg.sha256() : "0".repeat(64));
+    }
+    final var rules = new com.google.gson.JsonArray();
+    rules.add(new Gson().toJsonTree(NpcRule.forTarget(batch, scope, bale(3), pkg.id(), pkg.sha256())));
+    final var batches = new com.google.gson.JsonObject();
+    batches.add(batch, rules);
+    final var catalog = new com.google.gson.JsonObject();
+    catalog.add("assets", assets);
+    catalog.add("npc_batches", batches);
+    return catalog;
+  }
+
+  @Test void shippedCatalogDeclaresTheThreeFarmers() throws IOException {
+    try(final var in = legend.game.release.ReleaseRuntime.class.getResourceAsStream("release-catalog-v1.json")) {
+      final var catalog = com.google.gson.JsonParser.parseString(new String(in.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
+      final var ids = BuiltInNpcs.read(this.state, catalog).rules().stream().map(NpcRule::id).toList();
+      assertTrue(ids.containsAll(List.of("farmer-olive", "farmer-plum", "farmer-umber")), ids.toString());
+      catalog.remove("npc_batches");
+      assertTrue(BuiltInNpcs.read(this.state, catalog).rules().isEmpty());
+    }
+  }
+
+  @Test void builtInNpcsNeedNoUserFilesAndStayOutOfNativeMode() throws IOException {
+    final Path root = this.state.resolve("release");
+    final Path user = Files.createDirectory(this.state.resolve("user"));
+    final byte[] glb = {7, 8, 9};
+    final var builtIn = BuiltInNpcs.read(root, this.release(root, "batch", GLOBAL_APPEARANCE, glb));
+    final var model = new Model124("fixture");
+    model.nativeModelSha256 = MODEL;
+
+    UserNpcReplacement.activate(user, false, builtIn);
+    assertFalse(UserNpcReplacement.hasActiveRules());
+    assertFalse(UserNpcReplacement.watches(model));
+    assertNull(UserNpcReplacement.winner(bale(3)));
+
+    UserNpcReplacement.activate(user, true, builtIn);
+    assertTrue(UserNpcReplacement.watches(model));
+    final var winner = UserNpcReplacement.winner(bale(3));
+    assertEquals("batch", winner.id());
+    assertArrayEquals(glb, UserNpcReplacement.load(winner).sourceGlb());
+    assertNull(UserNpcReplacement.winner(target(3, 3, 66, 203, 0, MODEL, "5".repeat(64), VERIFIED_RETAIL, false)));
+    assertNull(UserNpcReplacement.winner(target(3, 3, 66, 203, 0, MODEL, TIM, VERIFIED_RETAIL, true)));
+    assertFalse(UserNpcReplacement.drewNpc(model));
+    UserNpcReplacement.submitNpc(model);
+    assertTrue(UserNpcReplacement.drewNpc(model));
+    frame(new Object(), bale(3));
+    try(final var files = Files.list(user)) {
+      assertEquals(0, files.count(), "Built-in NPCs must not write into the user's state");
+    }
+
+    Files.write(root.resolve("assets/npc/batch/batch-body/source.glb"), new byte[]{1});
+    assertThrows(IOException.class, () -> UserNpcReplacement.load(winner));
+  }
+
+  @Test void anyMatchingUserRuleBeatsAMoreSpecificBuiltInOne() throws IOException {
+    final Path root = this.state.resolve("release");
+    final var builtIn = BuiltInNpcs.read(root, this.release(root, "batch", PLACED_ACTOR, new byte[]{1}));
+    final Path user = Files.createDirectory(this.state.resolve("user"));
+    final byte[] mine = {5, 5};
+    final var pkg = NpcRegistry.installAnalysis(user, "mine", this.profile(), mine);
+    final var rule = NpcRule.forTarget("mine", GLOBAL_APPEARANCE, bale(3), pkg.id(), pkg.sha256());
+    NpcRegistry.publish(user, 0, old -> new NpcRegistry.Revision(0, false, List.of(rule)));
+    UserNpcReplacement.activate(user, true, builtIn);
+    assertEquals(rule, UserNpcReplacement.winner(bale(3)));
+    assertArrayEquals(mine, UserNpcReplacement.load(rule).sourceGlb());
+    final Object scene = new Object();
+    frame(scene, bale(3));
+    assertEquals("mine", NpcRegistry.lastReceipt(user).decision().winner());
+
+    // "Use default" keeps the original actor, as it did before any NPC shipped.
+    NpcRegistry.publish(user, 1, old -> new NpcRegistry.Revision(1, false, List.of(NpcRule.forTarget("mine", GLOBAL_APPEARANCE, bale(3), null, null))));
+    UserNpcReplacement.activate(user, true, builtIn);
+    assertNull(UserNpcReplacement.winner(bale(3)));
+
+    // Turning the user's rules off, or damaging them, returns to the release's NPC.
+    NpcRegistry.publish(user, 2, old -> new NpcRegistry.Revision(2, true, old.rules()));
+    UserNpcReplacement.activate(user, true, builtIn);
+    assertEquals("batch", UserNpcReplacement.winner(bale(3)).id());
+    Files.writeString(user.resolve(NpcRegistry.DIRECTORY).resolve("npc-replacements-v1.json"), "{}");
+    UserNpcReplacement.activate(user, true, builtIn);
+    assertEquals("batch", UserNpcReplacement.winner(bale(3)).id());
+  }
+
+  @Test void moreBatchesAreDataOnlyAndBadCatalogEntriesAreRejected() throws IOException {
+    final Path root = this.state.resolve("release");
+    final var catalog = this.release(root, "first", GLOBAL_APPEARANCE, new byte[]{1});
+    final var second = this.release(root, "second", SCENE, new byte[]{2});
+    second.getAsJsonObject("assets").entrySet().forEach(e -> catalog.getAsJsonObject("assets").add(e.getKey(), e.getValue()));
+    catalog.getAsJsonObject("npc_batches").add("second", second.getAsJsonObject("npc_batches").get("second"));
+    final var both = BuiltInNpcs.read(root, catalog);
+    UserNpcReplacement.activate(Files.createDirectory(this.state.resolve("user")), true, both);
+    assertEquals("second", UserNpcReplacement.winner(bale(3)).id());
+    assertArrayEquals(new byte[]{2}, UserNpcReplacement.load(UserNpcReplacement.winner(bale(3))).sourceGlb());
+    assertEquals("first", UserNpcReplacement.winner(target(6, 6, 624, 611, 0, MODEL, TIM, VERIFIED_RETAIL, false)).id());
+
+    final var duplicate = catalog.deepCopy();
+    duplicate.getAsJsonObject("npc_batches").getAsJsonArray("first").add(duplicate.getAsJsonObject("npc_batches").getAsJsonArray("first").get(0));
+    assertThrows(IOException.class, () -> BuiltInNpcs.read(root, duplicate));
+    final var unpinned = catalog.deepCopy();
+    unpinned.getAsJsonObject("assets").addProperty("assets/npc/first/first-body/manifest.json", "1".repeat(64));
+    assertThrows(IOException.class, () -> BuiltInNpcs.read(root, unpinned));
+    final var reserved = catalog.deepCopy();
+    reserved.getAsJsonObject("npc_batches").getAsJsonArray("first").get(0).getAsJsonObject().addProperty("modelSha", FeyrbrandSkin.NATIVE_SHA);
+    assertThrows(IOException.class, () -> BuiltInNpcs.read(root, reserved));
   }
 
   @Test void repinnedMalformedProfileCannotBindOverlappingDrivers() throws IOException {

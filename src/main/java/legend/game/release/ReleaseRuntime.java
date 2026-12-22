@@ -43,13 +43,14 @@ public final class ReleaseRuntime {
                    ImportedBattlePackageIntegrity.Verified replacement, boolean developmentImport,
                    ImportedBattlePackageIntegrity.Verified fieldReplacement, boolean developmentFieldImport,
                    Map<Integer, ImportedBattlePackageIntegrity.Verified> partyReplacements,
-                   Map<Integer, ImportedBattlePackageIntegrity.Verified> partyFieldReplacements) {
+                   Map<Integer, ImportedBattlePackageIntegrity.Verified> partyFieldReplacements,
+                   legend.game.npc.BuiltInNpcs builtInNpcs) {
     Prepared(final Path nativeRoot, final Path state, final Map<String, String> properties, final Map<Path, Lineage> lineage,
              final RetailNativeProfile.Result nativeProfile, final UserAnimationCorrections userCorrections,
              final ImportedBattlePackageIntegrity.Verified replacement, final boolean developmentImport,
              final ImportedBattlePackageIntegrity.Verified fieldReplacement, final boolean developmentFieldImport,
              final Map<Integer, ImportedBattlePackageIntegrity.Verified> partyReplacements) {
-      this(nativeRoot, state, properties, lineage, nativeProfile, userCorrections, replacement, developmentImport, fieldReplacement, developmentFieldImport, partyReplacements, Map.of());
+      this(nativeRoot, state, properties, lineage, nativeProfile, userCorrections, replacement, developmentImport, fieldReplacement, developmentFieldImport, partyReplacements, Map.of(), legend.game.npc.BuiltInNpcs.NONE);
     }
 
     Prepared(final Path nativeRoot, final Path state, final Map<String, String> properties, final Map<Path, Lineage> lineage,
@@ -129,6 +130,7 @@ public final class ReleaseRuntime {
     verifyFiles(state, catalog.getAsJsonObject("state_files"));
     final Map<String, String> properties = new LinkedHashMap<>();
     final Map<Path, Lineage> lineage = new LinkedHashMap<>();
+    var builtInNpcs = legend.game.npc.BuiltInNpcs.NONE;
     final JsonObject selectors = catalog.getAsJsonObject("properties");
     for(final String key : selectors.keySet()) {
       require(System.getProperty(key) == null, "Remove the external HD setting before release launch: " + key);
@@ -142,6 +144,8 @@ public final class ReleaseRuntime {
       System.out.println("Preparing HD runtime assets...");
       final JsonObject assets = catalog.getAsJsonObject("assets");
       verifyFiles(root, assets);
+      builtInNpcs = legend.game.npc.BuiltInNpcs.read(root, catalog);
+      System.out.println("Built-in HD NPC appearances: " + builtInNpcs.rules().size());
       for(final var entry : selectors.entrySet()) {
         final JsonObject option = entry.getValue().getAsJsonObject();
         final String value = option.get("value").getAsString();
@@ -172,7 +176,7 @@ public final class ReleaseRuntime {
     final var partyReplacements = hd && !developmentImport ? discoverPartyReplacements(state) : Map.<Integer, ImportedBattlePackageIntegrity.Verified>of();
     final var partyFields = hd ? discoverPartyFieldReplacements(state) : Map.<Integer, ImportedBattlePackageIntegrity.Verified>of();
     return new Prepared(nativeRoot, state, Map.copyOf(properties), Map.copyOf(lineage), result, userCorrections,
-      replacement, developmentImport, fieldReplacement, developmentFieldImport, partyReplacements, partyFields);
+      replacement, developmentImport, fieldReplacement, developmentFieldImport, partyReplacements, partyFields, builtInNpcs);
   }
 
   /** Field selections of the other eight characters. Each is verified on its own: a bad one is reported and skipped, the rest stay active. */
@@ -324,7 +328,7 @@ public final class ReleaseRuntime {
       System.clearProperty(UserFieldReplacement.OPT_IN_PROPERTY);
     }
     prepared.properties().forEach(System::setProperty);
-    legend.game.npc.UserNpcReplacement.activate(prepared.state(), hd);
+    legend.game.npc.UserNpcReplacement.activate(prepared.state(), hd, prepared.builtInNpcs());
     hdLaunch = hd;
     active = prepared;
   }

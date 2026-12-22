@@ -239,7 +239,8 @@ public final class NativeActorDiscovery {
     return new Actor(track.lifetime, track.modelGeneration, state.index, actor.sobjIndex_130, index, -1, actor.sobjIndex_130 == 0 ? "party" : "object",
       actor.sobjIndex_130 == 0 ? "Field leader" : "Scene Object %02d".formatted(actor.sobjIndex_130), loaded, actor.hidden_128, false, NATIVE_DRAWS.contains(model), HD_DRAWS.contains(model),
       asset, reason, track.animation(model, slot, clipSource), scale.x, scale.y, scale.z,
-      retail.npcTarget(actor, NATIVE_DRAWS.contains(model), HD_DRAWS.contains(model)));
+      // An NPC replacement does not own its actor: Studio can still give that NPC a different rule.
+      retail.npcTarget(actor, NATIVE_DRAWS.contains(model), HD_DRAWS.contains(model) && !legend.game.npc.UserNpcReplacement.drewNpc(model)));
   }
 
   static JsonObject snapshotJson() {
