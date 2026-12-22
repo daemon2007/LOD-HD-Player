@@ -274,7 +274,8 @@ final class NpcFieldRenderer {
         // Actor space is +Y down: positive controller yaw turns toward actor-left.
         final float yaw = (float)Math.atan2(-this.forward.x, this.forward.z);
         final var pose = this.controller.step(renderer.classify(this.binding, clip), this.root.transfer, yaw,
-          this.forward.x, this.forward.z, paused || elapsed == 0 ? 0 : ticksPerStep, actor.disableAnimation_12a, true);
+          this.forward.x, this.forward.z, paused || elapsed == 0 ? 0 : ticksPerStep, actor.disableAnimation_12a, true,
+          2 * clip.partTransforms_10.length);
         if(pose.alpha() == 0) this.skin.apply(model, this.mesh.vertices());
         else this.skin.applyNpc(model, this.mesh.vertices(), this.locomotion.pose(pose));
       }

@@ -13,7 +13,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Release session, rule selection and per-frame submission evidence. */
+/** Release session, rule selection and per-frame submission evidence. Receipts cover user rules only; built-in NPCs write nothing. */
 public final class UserNpcReplacement {
   private static final Logger LOGGER = LogManager.getLogger(UserNpcReplacement.class);
   private static volatile Session session;
@@ -29,34 +29,55 @@ public final class UserNpcReplacement {
     NpcRegistry.Receipt published;
     NpcRegistry.Receipt candidate;
     Object scene;
+    final BuiltInNpcs builtIn;
+    final Map<String, List<NpcRule>> builtInByModel;
 
-    Session(final Path state, final NpcRegistry.Revision revision) {
+    Session(final Path state, final NpcRegistry.Revision revision, final BuiltInNpcs builtIn) {
       this.state = state;
       this.revision = revision;
       this.pin = NpcRegistry.revisionPin(revision);
-      this.byModel = revision.activeRules().stream().collect(java.util.stream.Collectors.groupingBy(NpcRule::modelSha));
+      this.byModel = byModel(revision.activeRules());
+      this.builtIn = builtIn;
+      this.builtInByModel = byModel(builtIn.rules());
+    }
+
+    private static Map<String, List<NpcRule>> byModel(final List<NpcRule> rules) {
+      return rules.stream().collect(java.util.stream.Collectors.groupingBy(NpcRule::modelSha));
+    }
+
+    boolean covers(final Model124 model) {
+      return this.byModel.containsKey(model.nativeModelSha256) || this.builtInByModel.containsKey(model.nativeModelSha256);
     }
   }
 
   private UserNpcReplacement() { }
 
-  public static void activate(final Path state, final boolean hd) {
+  public static void activate(final Path state, final boolean hd) { activate(state, hd, BuiltInNpcs.NONE); }
+
+  /** An unusable user registry leaves the release's own NPCs active. */
+  public static void activate(final Path state, final boolean hd, final BuiltInNpcs builtIn) {
     session = null;
     if(!hd) return;
+    var revision = NpcRegistry.EMPTY;
     try {
-      final var revision = NpcRegistry.read(state).current();
+      revision = NpcRegistry.read(state).current();
       NpcRegistry.clearReceipt(state);
-      if(!revision.activeRules().isEmpty()) session = new Session(state, revision);
     } catch(final IOException e) {
+      revision = NpcRegistry.EMPTY;
       LOGGER.warn("NPC overrides disabled: {}", e.getMessage());
     }
+    start(state, revision, builtIn);
+  }
+
+  private static void start(final Path state, final NpcRegistry.Revision revision, final BuiltInNpcs builtIn) {
+    session = revision.activeRules().isEmpty() && builtIn.rules().isEmpty() ? null : new Session(state, revision, builtIn);
   }
 
   public static boolean hasActiveRules() { return session != null; }
 
   public static boolean watches(final Model124 model) {
     final var active = session;
-    return active != null && active.byModel.containsKey(model.nativeModelSha256) && !active.hdDraws.containsKey(model)
+    return active != null && active.covers(model) && !active.hdDraws.containsKey(model)
       && !active.npcDraws.containsKey(model);
   }
 
@@ -65,20 +86,32 @@ public final class UserNpcReplacement {
     if(active != null) active.npcDraws.put(model, Boolean.TRUE);
   }
 
+  /** True when a user or built-in NPC package drew this model in the current frame. */
+  public static boolean drewNpc(final Model124 model) {
+    final var active = session;
+    return active != null && active.npcDraws.containsKey(model);
+  }
+
+  /** Any matching user rule decides, whatever its scope, including "Use default", which keeps the original actor. */
   public static NpcRule winner(final NpcTargetSnapshot target) {
     final var active = session;
     if(active == null || target == null || !target.eligible() || target.sobjIndex_130() == null) return null;
-    final var rules = active.byModel.get(target.model_sha256());
-    if(rules == null) return null;
-    final var decision = NpcResolver.resolve(target, rules);
+    final var user = active.byModel.getOrDefault(target.model_sha256(), List.of());
+    final var decision = NpcResolver.resolve(target, user);
+    if(decision.outcome() != NpcResolver.Outcome.NO_MATCH) return selected(user, decision);
+    final var builtIn = active.builtInByModel.getOrDefault(target.model_sha256(), List.of());
+    return selected(builtIn, NpcResolver.resolve(target, builtIn));
+  }
+
+  private static NpcRule selected(final List<NpcRule> rules, final NpcResolver.Decision decision) {
     if(decision.packageId() == null) return null;
     return rules.stream().filter(rule -> rule.id().equals(decision.winner())).findFirst().orElse(null);
   }
 
   public static NpcRegistry.RenderPayload load(final NpcRule rule) throws IOException {
     final var active = session;
-    if(active == null || !active.revision.activeRules().contains(rule)) throw new IOException("Inactive NPC rule");
-    return NpcRegistry.loadForRendering(active.state, rule);
+    if(active == null) throw new IOException("Inactive NPC rule");
+    return active.revision.activeRules().contains(rule) ? NpcRegistry.loadForRendering(active.state, rule) : active.builtIn.load(rule);
   }
 
   public static void beginFrame() {
@@ -104,7 +137,7 @@ public final class UserNpcReplacement {
 
   public static void submitHd(final Model124 model) {
     final var active = session;
-    if(active != null && active.byModel.containsKey(model.nativeModelSha256)) active.hdDraws.put(model, Boolean.TRUE);
+    if(active != null && active.covers(model)) active.hdDraws.put(model, Boolean.TRUE);
   }
 
   public static void invalidatePlacement(final Object scene, final int placed) {
@@ -161,7 +194,7 @@ public final class UserNpcReplacement {
       } catch(final IOException e) {
         LOGGER.warn("NPC dry-run receipt could not be written; disabling NPC dry runs", e);
         invalidate(active);
-        session = null;
+        start(active.state, NpcRegistry.EMPTY, active.builtIn);
       }
     }
   }

@@ -831,6 +831,15 @@
     "assets/p220/native-field-runtime-v2/fruegelFieldUnarmed": "34ca13baf42db31cfbf9eda589f06bbcd6a9002eb3329b0dec085f7af9c172aa"
   },
   "assets": {
+    "assets/npc/farmers-v1/farmer-olive/manifest.json": "75780293ddf1dd840b319fc51bfa78ba361a31bbe4b3e4b129af157f5b6e49ad",
+    "assets/npc/farmers-v1/farmer-olive/profile.json": "f1a110d9698a5d167644d801cc6b5d038edd705137cbfeaff91c89eee352d512",
+    "assets/npc/farmers-v1/farmer-olive/source.glb": "dcacf87377490b819539862127cc2c02ff1f1de2f3a219d55abe6e7c215e5540",
+    "assets/npc/farmers-v1/farmer-plum/manifest.json": "07e66373d088f46bc4df44473ab3a70c544e30eef03478c99318f413a6f11daa",
+    "assets/npc/farmers-v1/farmer-plum/profile.json": "e9c8f3b9d1ac44ef52d7ce617bc9114cf8716a4c9bde93b93b481dc4c693bc39",
+    "assets/npc/farmers-v1/farmer-plum/source.glb": "a59c60417295f9128bfe920ac0001a63da736af5a2a34a46386de6deec036e3f",
+    "assets/npc/farmers-v1/farmer-umber/manifest.json": "aaaba8403684a234e89fb660b66c1f8331c0368678a4dd6e456bf0dafdd4161f",
+    "assets/npc/farmers-v1/farmer-umber/profile.json": "fdab0f4d4fb8526ae517a0e23521d9ab38988269f8a6179f35cce195968c0250",
+    "assets/npc/farmers-v1/farmer-umber/source.glb": "9f003943063b177d40770f4c462c0fd11d331a305dcbc3e4b4f328350ec3c758",
     "assets/p003/native-bind-v2/authored-source.npz": "fa27d8f6848052459a59ed9524cf9b09bbea738b48c9d4727cf088d2f028969b",
     "assets/p003/native-bind-v2/basecolor.png": "751a694b37339a70e6e8c68c1b3048f4469e5d1e250253a50919f6eb66da9635",
     "assets/p003/native-bind-v2/bind.json": "a353069a52fe645c694ebc67492974db38cfc9a4aded1c8419b3dd9edc1089ae",
@@ -2187,5 +2196,36 @@
     "patches/scripts/DRGN24/972/7.diff": "fe82072a9109f76fbfeb700dbb67f8d7f03e41cee24374ca7a32ce41f5062646",
     "patches/scripts/player_combat_script.txt": "1a74da25dd482e55b404bbc23557e65890eb8da49767829eac8830fca9cbe485",
     "patches/scripts/throw_item.txt": "7973210bfe0d5d4cc493e37430b052e60f8339eff6083d539d42217d6c04f2c6"
+  },
+  "npc_batches": {
+    "farmers-v1": [
+      {
+        "id": "farmer-olive",
+        "scope": "GLOBAL_APPEARANCE",
+        "modelSha": "9d2cfbd2d5b4680c2c0866d7eb93d0effe13c165edadbb5cc201f92d58927a53",
+        "timSha": "aeca7aafb052ad0837cb4955a85a301a928bb461759a9a98382605218a524ec6",
+        "qualifiers": {},
+        "packageId": "farmer-olive",
+        "packageSha": "75780293ddf1dd840b319fc51bfa78ba361a31bbe4b3e4b129af157f5b6e49ad"
+      },
+      {
+        "id": "farmer-plum",
+        "scope": "GLOBAL_APPEARANCE",
+        "modelSha": "67184e24501e25f858a91211323ba898536cafcb3cad357a9fa65f2add45d2ee",
+        "timSha": "491ad1784ab88ce5796342cc39fb8c120e2669a75260cbaefe2863bb08be1db3",
+        "qualifiers": {},
+        "packageId": "farmer-plum",
+        "packageSha": "07e66373d088f46bc4df44473ab3a70c544e30eef03478c99318f413a6f11daa"
+      },
+      {
+        "id": "farmer-umber",
+        "scope": "GLOBAL_APPEARANCE",
+        "modelSha": "6d28d5501c0b83fb52ad7048d670c86d46170ba5dc72a65f859e84dd85fce152",
+        "timSha": "d1e441e5d45b04eb18a5d4147495e1c187f6809bdce7f13c10f5f66b9ab949ad",
+        "qualifiers": {},
+        "packageId": "farmer-umber",
+        "packageSha": "aaaba8403684a234e89fb660b66c1f8331c0368678a4dd6e456bf0dafdd4161f"
+      }
+    ]
   }
 }

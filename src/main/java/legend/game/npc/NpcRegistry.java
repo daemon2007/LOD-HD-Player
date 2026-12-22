@@ -147,11 +147,15 @@ public final class NpcRegistry {
 
   /** Load once per winning package. Only return the exact bytes checked against the pinned manifest. */
   public static RenderPayload loadForRendering(final Path state, final NpcRule winner) throws IOException {
+    final Path root = root(state, false);
+    if(root == null) throw new IOException("Missing NPC package directory");
+    return loadPackage(root, winner);
+  }
+
+  static RenderPayload loadPackage(final Path root, final NpcRule winner) throws IOException {
     if(winner.packageId() == null || NpcTargetSnapshot.reservedModel(winner.modelSha())) {
       throw new IOException("Ineligible NPC render rule");
     }
-    final Path root = root(state, false);
-    if(root == null) throw new IOException("Missing NPC package directory");
     final var checked = inspectPackage(root.resolve(winner.packageId()), winner.packageId(), winner.packageSha());
     final var profile = checked.metadata().profile();
     if(profile == null || !winner.modelSha().equals(profile.modelSha()) || checked.glb() == null) {
@@ -313,7 +317,7 @@ public final class NpcRegistry {
     }
   }
 
-  private static <T> T parse(final byte[] bytes, final Class<T> type) throws IOException {
+  static <T> T parse(final byte[] bytes, final Class<T> type) throws IOException {
     final String text = StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString();
     try(final var reader = new JsonReader(new java.io.StringReader(text))) {
       reader.setStrictness(Strictness.STRICT);

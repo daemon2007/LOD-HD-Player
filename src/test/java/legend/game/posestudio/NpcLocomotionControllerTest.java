@@ -28,6 +28,52 @@ class NpcLocomotionControllerTest {
     return this.controller.step(LOCOMOTION_CYCLE, this.root, 0, 0, 1, dt, false, true);
   }
 
+  @Test void shortLegsWalkAtBothScriptSpeedsAndCanStillRun() throws IOException {
+    for(final float dt : new float[] {.5f, 1}) {
+      this.controller = new NpcLocomotionController(NpcLocomotionPack.loadBundledDefault(),
+        new NpcLocomotionController.Calibration(.4f, .368f, .54f, 1));
+      this.move(0, dt);
+      for(final float speed : new float[] {.038f, .052f}) {
+        for(int i = 0; i < 32; i++) this.move(speed * dt, dt);
+        final var walk = this.move(speed * dt, dt).pose();
+        assertEquals(LOCOMOTE, walk.gait());
+        assertTrue(walk.runWeight() < .25f);
+        final var step = this.move(speed * dt, dt).pose();
+        assertEquals(speed * dt / (.368 + .172 * step.runWeight()),
+          Math.IEEEremainder(step.phase() - walk.phase(), 1), 1e-5);
+      }
+      for(int i = 0; i < 32; i++) this.move(.08f * dt, dt);
+      assertEquals(1, this.move(.08f * dt, dt).pose().runWeight());
+    }
+  }
+
+  @Test void nativeWalkCapsShortLegCadenceWithoutAcceleratingSlowStepsOrLimitingRuns() throws IOException {
+    final var pack = NpcLocomotionPack.loadBundledDefault();
+    for(final float dt : new float[]{.5f, 1}) {
+      for(final float leg : new float[]{.3985f, .421f}) {
+        final var fit = new NpcLocomotionController.Calibration(leg, .368f, .54f, 1);
+        final var timed = new NpcLocomotionController(pack, fit);
+        final var position = new Vector3f();
+        timed.step(LOCOMOTION_CYCLE, position, 0, 0, 1, dt, false, true, 20);
+        double phase = 0;
+        for(final float speed : new float[]{.01f, .038f, .052f, -.052f, .08f}) {
+          for(int i = 0; i < 40; i++) {
+            position.z += speed * dt;
+            final var pose = timed.step(LOCOMOTION_CYCLE, position, 0, 0, 1, dt, false, true, 20).pose();
+            final double rate = Math.IEEEremainder(pose.phase() - phase, 1) * 30 / dt;
+            if(i >= 30) {
+              final double free = speed * 30 / (.368 + .172 * pose.runWeight());
+              final boolean capped = leg < .4 && Math.abs(speed) >= .038f && Math.abs(speed) <= .052f;
+              assertEquals(capped ? Math.copySign(1.5, speed) : free, rate, .001);
+              if(capped) assertTrue(pose.runWeight() < .25f);
+            }
+            phase = pose.phase();
+          }
+        }
+      }
+    }
+  }
+
   @Test void walkRunHysteresisAndDisplacementLockedReverse() {
     assertEquals(IDLE, this.move(.004f, 6).pose().gait());
     assertEquals(LOCOMOTE, this.move(.053f, 1).pose().gait());

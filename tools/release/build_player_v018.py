@@ -24,7 +24,7 @@ LAUNCHERS = ('Launch-HDRelease.ps1', 'HD Backgrounds.cmd', 'Scenery-Configuratio
              'scenery-seed.json', 'Scenery-Configurator.ps1')
 
 
-def build(jdk, base_path, output):
+def build(jdk, base_path, output, npc_packages=None):
     require(sha(base_path) == BASE_SHA, f'Expected the exact published {BASE_RELEASE} ZIP')
     require('severed_chains_windows' not in str(output.resolve()).casefold(), 'Refusing the protected installation')
     require(not release.git('status', '--porcelain'), 'Commit every change before packaging')
@@ -37,14 +37,24 @@ def build(jdk, base_path, output):
         index = json.loads(base.read('distribution-index.json'))
         require(index['release'] == BASE_RELEASE, 'Unexpected base release')
         rows = {row['path']: row for row in index['files']}
-        for prefix, files in (('runtime/', catalog['assets']), ('state/', catalog['state_files'])):
-            for path, digest in files.items():
-                require(rows[prefix + path]['sha256'] == digest, f'Catalog file differs from the base: {path}')
 
         def add(path, data):
             digest = sha(data)
             rows[path] = dict(path=path, bytes=len(data), kind='object', sha256=digest)
             sources[digest] = data
+
+        # Built-in NPC batches are the only assets that may be newer than the base.
+        npc = 'assets/npc/'
+        for path in [path for path in rows if path.startswith('runtime/' + npc) and path.removeprefix('runtime/') not in catalog['assets']]:
+            del rows[path]
+        for prefix, files in (('runtime/', catalog['assets']), ('state/', catalog['state_files'])):
+            for path, digest in files.items():
+                if path.startswith(npc) and rows.get(prefix + path, {}).get('sha256') != digest:
+                    require(npc_packages is not None, f'Give --npc-packages for the new asset {path}')
+                    data = (npc_packages / path.removeprefix(npc)).read_bytes()
+                    require(sha(data) == digest, f'NPC package differs from the catalog: {path}')
+                    add(prefix + path, data)
+                require(rows[prefix + path]['sha256'] == digest, f'Catalog file differs from the base: {path}')
 
         lock = json.loads(base.read(release.object_name(rows['runtime/runtime-lock.json']['sha256'])))
         engine = lock['classpath'][0]
@@ -70,6 +80,7 @@ if __name__ == '__main__':
     parser.add_argument('jdk', type=Path)
     parser.add_argument('base', type=Path)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--npc-packages', type=Path, help='folder written by add_npc_batch.py')
     arguments = parser.parse_args()
-    package = build(arguments.jdk.resolve(), arguments.base, arguments.output)
+    package = build(arguments.jdk.resolve(), arguments.base, arguments.output, arguments.npc_packages)
     print(f'{package} ({package.stat().st_size:,} bytes)')

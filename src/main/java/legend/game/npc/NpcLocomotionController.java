@@ -60,6 +60,12 @@ public final class NpcLocomotionController {
 
   public Output step(final ClipClass clipClass, final Vector3fc root, final float yaw, final float forwardX,
                      final float forwardZ, final float dt, final boolean frozen, final boolean upright) {
+    return this.step(clipClass, root, yaw, forwardX, forwardZ, dt, frozen, upright, 0);
+  }
+
+  /** The native cycle length is in 30 Hz ticks. Zero keeps distance-only playback. */
+  public Output step(final ClipClass clipClass, final Vector3fc root, final float yaw, final float forwardX,
+                     final float forwardZ, final float dt, final boolean frozen, final boolean upright, final int cycleTicks) {
     if(!root.isFinite() || !Float.isFinite(yaw) || !Float.isFinite(dt)
       || Math.abs(Math.hypot(forwardX, forwardZ) - 1) > .001 || !Float.isFinite(forwardX) || !Float.isFinite(forwardZ)) {
       throw new IllegalArgumentException("Invalid NPC root motion");
@@ -111,13 +117,26 @@ public final class NpcLocomotionController {
       this.gait = next;
       this.gaitTicks = 0;
     }
-    this.runWeight = next == Gait.LOCOMOTE ? smooth((float)((this.velocity / leg - .075) / .04)) : 0;
+    // Short legs increase cadence even at a walk. Use the larger body segment for
+    // gait selection only. Foot phase still follows the rig's measured strides.
+    final double gaitScale = Math.max(leg, this.calibration.actorHeight - leg);
+    this.runWeight = next == Gait.LOCOMOTE ? smooth((float)((this.velocity / gaitScale - .075) / .04)) : 0;
     this.gaitTicks = Math.min(5, this.gaitTicks + dt);
     if(!vertical) {
       switch(next) {
         case LOCOMOTE -> {
           final double stride = this.calibration.walkStrideWorld * (1.0 - this.runWeight) + this.calibration.runStrideWorld * (double)this.runWeight;
-          this.phase += (dx * forwardX + dz * forwardZ) / stride;
+          final double travel = (dx * forwardX + dz * forwardZ) / stride;
+          double advance = travel;
+          if(clipClass == ClipClass.LOCOMOTION_CYCLE && cycleTicks > 0) {
+            // A small rig may need to slide to keep up with scripted travel. Limit fast
+            // walks only, fading out for adult proportions and as the pose becomes a run.
+            final float shortLegs = smooth((.42f - this.calibration.legLength / this.calibration.actorHeight) / .02f);
+            final float walk = 1 - smooth((this.runWeight - .25f) / .25f);
+            final double limit = dt / Math.clamp(cycleTicks, 15.0, 20.0);
+            advance += shortLegs * walk * (Math.clamp(travel, -limit, limit) - travel);
+          }
+          this.phase += advance;
         }
         case TURN_LEFT, TURN_RIGHT -> this.phase += Math.abs(dYaw) / this.pack.clipInfo(this.pose().dominantClip()).turnCycleRad();
         case IDLE -> this.phase += dt / 120.0;
