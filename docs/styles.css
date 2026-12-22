@@ -766,6 +766,17 @@ code {
 }
 
 /* RESPONSIVE */
+/* LANGUAGE PREVIEW */
+.preview-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 18px;
+}
+
+.preview-card img { height: auto; }
+.section-head .preview-zh { margin-top: 8px; }
+.preview-note { margin: 16px 0 0; color: var(--muted); font-size: 0.87rem; }
+
 @media (max-width: 960px) {
   .nav-links { display: none; }
   .feature-grid { grid-template-columns: 1fr; }
@@ -775,7 +786,7 @@ code {
 
 @media (max-width: 640px) {
   .hero { min-height: auto; padding: 64px 0 56px; }
-  .bento-grid { grid-template-columns: 1fr; }
+  .bento-grid, .preview-grid { grid-template-columns: 1fr; }
   .bento-wide, .bento-video { grid-column: span 1; }
   .bento-wide img { height: 240px; }
   .steps-grid { grid-template-columns: 1fr; }
