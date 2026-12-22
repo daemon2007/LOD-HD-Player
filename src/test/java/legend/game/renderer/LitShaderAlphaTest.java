@@ -35,6 +35,10 @@ class LitShaderAlphaTest {
     final String source = Files.readString(Path.of("gfx", "shaders", "battle_tmd.vsh"));
     final int branch = source.indexOf("vertColour.rgb = inColour.rgb * battleColour.rgb;");
     assertTrue(branch >= 0);
-    assertTrue(source.indexOf("vertColour.a = 1.0;", branch) < source.indexOf("else if(lit)", branch));
+    final int alpha = source.indexOf("vertColour.a = 1.0;", branch);
+    final int nextBranch = source.indexOf("else if(lit)", branch);
+    assertTrue(alpha >= 0, "battle_tmd.vsh never writes alpha after the uniform-lit colour");
+    assertTrue(nextBranch >= 0, "battle_tmd.vsh has no lit branch after the uniform-lit colour");
+    assertTrue(alpha < nextBranch, "alpha is written outside the uniform-lit branch");
   }
 }
