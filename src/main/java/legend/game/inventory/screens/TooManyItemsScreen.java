@@ -271,7 +271,7 @@ public class TooManyItemsScreen extends MenuScreen {
       if(entries == this.items && this.items.size() < this.itemSlots) {
         final int slot = this.items.size() - this.invScroll;
         if(slot < INVENTORY_ITEM_LIST_SIZE) {
-          renderText("+", 215, 34 + slot * 17, UI_TEXT);
+          renderText("+", 215, this.getSlotY(slot) + 1, UI_TEXT);
         } else {
           this.invDownArrow.flags_00 &= ~Renderable58.FLAG_INVISIBLE;
         }
@@ -339,7 +339,6 @@ public class TooManyItemsScreen extends MenuScreen {
     } else if(this.menuState == MenuState.INVENTORY_9) {
       for(int i = 0; i < Math.min(INVENTORY_ITEM_LIST_SIZE, this.getInventoryCount()); i++) {
         if(MathHelper.inBox((int)x, (int)y, 188, this.getSlotY(i), 171, 17)) {
-          playMenuSound(2);
           this.invIndex = i;
           this.renderable_8011e204.y_44 = this.getSlotY(i);
 
@@ -593,10 +592,14 @@ public class TooManyItemsScreen extends MenuScreen {
   }
 
   private void escapeMenuState9() {
+    this.returnToDroppedList(3);
+  }
+
+  private void returnToDroppedList(final int sound) {
     this.invScroll = 0;
     this.invIndex = 0;
 
-    playMenuSound(3);
+    playMenuSound(sound);
     unloadRenderable(this.renderable_8011e204);
     this.menuState = MenuState.DROPPED_8;
   }
@@ -614,7 +617,7 @@ public class TooManyItemsScreen extends MenuScreen {
     if(isItem && this.invIndex + this.invScroll == this.items.size()) {
       OverflowListCursor.claim(this.items, (List)this.droppedItems, this.dropScroll + this.dropIndex);
       this.writeItems();
-      this.escapeMenuState9();
+      this.returnToDroppedList(2);
       if(this.droppedItems.isEmpty()) {
         unloadRenderable(this.renderable_8011e200);
         startFadeEffect(1, 10);
@@ -639,12 +642,7 @@ public class TooManyItemsScreen extends MenuScreen {
         setInventoryFromDisplay(this.equipment, gameState_800babc8.equipment_1e8, this.equipment.size());
       }
 
-      this.invScroll = 0;
-      this.invIndex = 0;
-
-      playMenuSound(2);
-      unloadRenderable(this.renderable_8011e204);
-      this.menuState = MenuState.DROPPED_8;
+      this.returnToDroppedList(2);
     }
   }
 
