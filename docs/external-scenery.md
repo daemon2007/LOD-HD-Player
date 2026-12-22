@@ -20,7 +20,7 @@ Packaged Player releases ship **ten pinned SHA-256 fingerprints** (and **no** pa
 
 - Modules whose SHA-256 differs from the pinned fingerprint are flagged **Experimental** and require explicit user consent before loading.
 - **Security notice:** Scenery modules run Java code with your Windows account permissions. Only approve Experimental versions from a source you trust.
-- **Known limits:** The external 4K pack has visible seams in some areas and significantly increases graphics memory (VRAM) usage compared to native PS1 backgrounds. Hosted background catalog updates and revocation are deferred to `v0.1.8-beta`.
+- **Known limits:** The external 4K pack has visible seams in some areas and significantly increases graphics memory (VRAM) usage compared to native PS1 backgrounds. Hosted background catalog updates and revocation are deferred to a later release.
 
 ## Advanced: Manual `scenery.json` and `-SceneryPack`
 
