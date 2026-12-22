@@ -1,9 +1,10 @@
 # Optional 4K field backgrounds (`HD Backgrounds.cmd`)
 
-Optional 4K field background artwork is provided separately by **`qmqz`**. Both links below carry the same file:
+Optional 4K field background artwork is provided separately by **`qmqz`**. All three links below carry the same file:
 
 - **Official download:** https://drive.google.com/drive/folders/1CxU0UhbBCANn4AnsIKWYmYQwGX2cTgZl
 - **Alternate download (approved by qmqz):** https://drive.google.com/file/d/116NG_674djfnOzG64J9LFJxvcxrS74uX/view
+- **Second alternate download (OneDrive, approved by qmqz):** https://1drv.ms/u/c/b3012d88a0f49a69/IQCChYJ-1MfYTKGD2Kwjxk19AUSH_IOK_4qnl7ZhiYafLEo?e=VddH4W
 
 ## Recommended setup (`HD Backgrounds.cmd`)
 
