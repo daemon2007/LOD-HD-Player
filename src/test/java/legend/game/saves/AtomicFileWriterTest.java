@@ -60,6 +60,49 @@ class AtomicFileWriterTest {
     assertTrue(checked[0], "temporary file was observed");
   }
 
+  @Test
+  void originalFailureSurvivesACleanupFailure(@TempDir final Path dir) throws IOException {
+    final Path save = dir.resolve("slot.dsav");
+    Files.write(save, OLD);
+
+    final IOException thrown = assertThrows(IOException.class, () -> AtomicFileWriter.write(save, out -> {
+      throw new IOException("disk full");
+    }, path -> {
+      throw new IOException("cleanup failed");
+    }));
+
+    assertEquals("disk full", thrown.getMessage());
+    assertEquals(1, thrown.getSuppressed().length);
+    assertEquals("cleanup failed", thrown.getSuppressed()[0].getMessage());
+    assertArrayEquals(OLD, Files.readAllBytes(save));
+  }
+
+  @Test
+  void cleanupFailureAfterASuccessfulMoveDoesNotFailTheSave(@TempDir final Path dir) throws IOException {
+    final Path save = dir.resolve("slot.dsav");
+    Files.write(save, OLD);
+
+    AtomicFileWriter.write(save, out -> out.write("new save".getBytes(StandardCharsets.UTF_8)), path -> {
+      throw new IOException("cleanup failed");
+    });
+
+    assertArrayEquals("new save".getBytes(StandardCharsets.UTF_8), Files.readAllBytes(save));
+  }
+
+  @Test
+  void failedMoveLeavesTheExistingTargetIntactAndNoTemporaryFile(@TempDir final Path dir) throws IOException {
+    // A non-empty directory cannot be replaced by a file, so the move fails after the temp file was fully written
+    final Path target = dir.resolve("slot.dsav");
+    Files.createDirectory(target);
+    final Path inside = target.resolve("keep.bin");
+    Files.write(inside, OLD);
+
+    assertThrows(IOException.class, () -> AtomicFileWriter.write(target, "new".getBytes(StandardCharsets.UTF_8)));
+
+    assertArrayEquals(OLD, Files.readAllBytes(inside));
+    assertEquals(1, listing(dir).length, "no leftover temporary file");
+  }
+
   private static Path[] listing(final Path dir) throws IOException {
     try(final Stream<Path> s = Files.list(dir)) {
       return s.toArray(Path[]::new);
