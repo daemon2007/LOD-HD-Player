@@ -1,6 +1,6 @@
 # NPC Rule Preview (Developer Documentation)
 
-> **Status in `v0.1.7-beta`:** Prepared infrastructure only — **not active** in packaged `v0.1.7-beta` Player releases. No NPC packages, models, or rules are shipped (`user_npc_props=0`, `overrides=[]`).
+> **Status in `v0.1.8-beta`:** Prepared infrastructure only — **not active** in packaged `v0.1.8-beta` Player releases. No NPC packages, models, or rules are shipped (`user_npc_props=0`, `overrides=[]`).
 
 This preview resolves field NPC rules in **Play HD** without replacing any models. Native mode ignores the NPC registry. Party actors and specialized built-ins remain protected.
 

@@ -1,10 +1,10 @@
 # Player third-party source and notices
 
-The packaged Player release contains the engine JAR and its pinned dependency classpath (89 bundled dependencies in `v0.1.7-beta`). Windows x64 Java 25 is separately supplied by the player.
+The packaged Player release contains the engine JAR and its pinned dependency classpath (89 bundled dependencies in `v0.1.8-beta`). Windows x64 Java 25 is separately supplied by the player.
 
 - **Installed notices:** `runtime/notices` inside the installed Player folder carries upstream license and attribution texts and embedded third-party notices. Keep [LICENSE](LICENSE), [CREDITS](CREDITS), and `runtime/notices` with any copy.
 - **SBOMs:** Deterministic CycloneDX 1.5 dependency inventories live under `tools/dependencies/` (`engine-runtime-sbom-v1.cdx.json`, `player-packaged-sbom-v1.cdx.json`, `studio-runtime-sbom-v1.cdx.json`, and `studio-packaged-sbom-v1.cdx.json`).
-- **Corresponding source archives (`v0.1.6-beta` and `v0.1.7-beta`):** Both `v0.1.6-beta` and `v0.1.7-beta` on [Releases](https://github.com/daemon2007/LOD-HD-Player/releases) attach the matching engine source archive (`LOD-HD-Player-<version>-engine-source.zip`) and the corresponding third-party source archive (`LOD-HD-Player-<version>-third-party-source.zip`, byte-identical between `v0.1.6-beta` and `v0.1.7-beta`).
+- **Corresponding source archives (`v0.1.6-beta` and later):** `v0.1.6-beta`, `v0.1.7-beta` and `v0.1.8-beta` on [Releases](https://github.com/daemon2007/LOD-HD-Player/releases) each attach the matching engine source archive (`LOD-HD-Player-<version>-engine-source.zip`) and the corresponding third-party source archive (`LOD-HD-Player-<version>-third-party-source.zip`, byte-identical across all three).
 
 The historical `v0.1.0-beta` runtime dependency record remains available at the [`v0.1.0-beta` tag](https://github.com/daemon2007/LOD-HD-Player/blob/v0.1.0-beta/release-inputs/RUNTIME_DEPENDENCY_RECORD.json).
 
