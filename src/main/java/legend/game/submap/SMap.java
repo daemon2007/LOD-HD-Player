@@ -233,7 +233,8 @@ public class SMap extends EngineState<SMap> {
 
   public Submap submap;
 
-  private SubmapMediaState mediaLoadingStage_800c68e4;
+  // Loader threads move this on, the render loop polls it, so it must be volatile
+  private volatile SubmapMediaState mediaLoadingStage_800c68e4;
   private final SubmapCaches80 caches_800c68e8 = new SubmapCaches80();
 
   /**
@@ -273,6 +274,11 @@ public class SMap extends EngineState<SMap> {
 
   private NewRootStruct newrootPtr_800cab04;
   private final PendingLoad<NewRootStruct> newrootLoad = new PendingLoad<>("NEWROOT.RDT");
+  private final PendingLoad<SavepointAssets> savepointLoad = new PendingLoad<>("submap savepoint files");
+  private final PendingLoad<Boolean> environmentLoad = new PendingLoad<>("submap environment");
+
+  /** Everything parsed from \SUBMAP\savepoint, published to the fields only once all of it parsed */
+  private record SavepointAssets(AnmFile anm1, AnmFile anm2, CContainer tmd, TmdAnimationFile animation, CContainer dustTmd, TmdAnimationFile dustAnimation) { }
 
   private final MapTransitionData4c mapTransitionData_800cab24 = new MapTransitionData4c();
   private int mapTransitionTicks_800cab28;
@@ -4144,22 +4150,30 @@ public class SMap extends EngineState<SMap> {
         // Loader turns a read failure into null data, so the parse is tracked as its own future to report it
         this.newrootPtr_800cab04 = null;
         this.newrootLoad.start(loadFile("\\SUBMAP\\NEWROOT.RDT").thenApply(NewRootStruct::new));
-        loadDir("\\SUBMAP\\savepoint").thenAccept(files -> {
-          this.savepointAnm1 = new AnmFile(files.get(0));
-          this.savepointAnm2 = new AnmFile(files.get(1));
-          this.savepointTmd = new CContainer("Savepoint", files.get(2));
-          this.savepointAnimation = new TmdAnimationFile(files.get(3));
-          this.attachedSobjEffect.dustTmd = new CContainer("Dust", files.get(4));
-          this.attachedSobjEffect.dustAnimation = new TmdAnimationFile(files.get(5));
-        });
+        this.savepointLoad.start(loadDir("\\SUBMAP\\savepoint").thenApply(files -> new SavepointAssets(
+          new AnmFile(files.get(0)),
+          new AnmFile(files.get(1)),
+          new CContainer("Savepoint", files.get(2)),
+          new TmdAnimationFile(files.get(3)),
+          new CContainer("Dust", files.get(4)),
+          new TmdAnimationFile(files.get(5))
+        )));
         this.smapLoadingStage_800cb430 = SubmapState.WAIT_FOR_NEWROOT_2;
       }
 
       case WAIT_FOR_NEWROOT_2 -> {
+        // Both polls report a failed load. Results are published only when everything has parsed.
         final NewRootStruct newroot = this.newrootLoad.poll();
+        final SavepointAssets savepoint = this.savepointLoad.poll();
 
-        if(newroot != null && Loader.getLoadingFileCount() == 0) {
+        if(newroot != null && savepoint != null && Loader.getLoadingFileCount() == 0) {
           this.newrootPtr_800cab04 = newroot;
+          this.savepointAnm1 = savepoint.anm1();
+          this.savepointAnm2 = savepoint.anm2();
+          this.savepointTmd = savepoint.tmd();
+          this.savepointAnimation = savepoint.animation();
+          this.attachedSobjEffect.dustTmd = savepoint.dustTmd();
+          this.attachedSobjEffect.dustAnimation = savepoint.dustAnimation();
           this.smapLoadingStage_800cb430 = SubmapState.LOAD_ENVIRONMENT_3;
         }
       }
@@ -4172,7 +4186,14 @@ public class SMap extends EngineState<SMap> {
         this.submap = new RetailSubmap(this, submapCut_80052c30, this.newrootPtr_800cab04, this.screenOffset_800cb568, this.collisionGeometry_800cbe08);
 
         this.smapLoadingStage_800cb430 = SubmapState.WAIT_FOR_ENVIRONMENT;
-        this.submap.loadEnv().thenAccept(v -> this.smapLoadingStage_800cb430 = SubmapState.START_LOADING_MEDIA_10);
+        this.environmentLoad.start(this.submap.loadEnv().thenApply(v -> Boolean.TRUE));
+      }
+
+      case WAIT_FOR_ENVIRONMENT -> {
+        // A failed environment load is reported here instead of leaving the loading screen up forever
+        if(this.environmentLoad.poll() != null) {
+          this.smapLoadingStage_800cb430 = SubmapState.START_LOADING_MEDIA_10;
+        }
       }
 
       case CHANGE_SUBMAP_4 -> {

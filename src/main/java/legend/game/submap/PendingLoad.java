@@ -19,10 +19,6 @@ final class PendingLoad<T> {
     this.future = future;
   }
 
-  void clear() {
-    this.future = null;
-  }
-
   /**
    * @return the result, or null while the load is still running
    * @throws IllegalStateException if the load was never started or failed
