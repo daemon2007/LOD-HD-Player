@@ -266,7 +266,7 @@ public class TooManyItemsScreen extends MenuScreen {
       renderMenuItems(194, 33, entries, this.invScroll, INVENTORY_ITEM_LIST_SIZE, this.invUpArrow, this.invDownArrow);
     }
 
-    if((mode & 0x2) != 0 && this.invScroll + this.invIndex < entries.size()) {
+    if((mode & 0x2) != 0 && OverflowListCursor.isSelectable(this.invScroll, this.invIndex, entries.size())) {
       renderString(194, 164, I18n.translate(entries.get(this.invScroll + this.invIndex).getDescriptionTranslationKey()), allocate);
     }
   }
@@ -294,7 +294,7 @@ public class TooManyItemsScreen extends MenuScreen {
         }
       }
     } else if(this.menuState == MenuState.INVENTORY_9) {
-      for(int i = 0; i < Math.min(INVENTORY_ITEM_LIST_SIZE, this.items.size()); i++) {
+      for(int i = 0; i < Math.min(INVENTORY_ITEM_LIST_SIZE, this.getInventoryCount()); i++) {
         if(this.invIndex != i && MathHelper.inBox((int)x, (int)y, 188, this.getSlotY(i), 171, 17)) {
           playMenuSound(1);
           this.invIndex = i;
@@ -358,15 +358,14 @@ public class TooManyItemsScreen extends MenuScreen {
     return InputPropagation.HANDLED;
   }
 
-  private int getInventoryCount() {
-    final int slotCount;
-    if(this.droppedItems.get(this.dropIndex).item_00 instanceof Equipment) {
-      slotCount = gameState_800babc8.equipment_1e8.size();
-    } else {
-      slotCount = gameState_800babc8.items_2e9.getSize();
-    }
+  /** The dropped entry that is selected on the left, which decides whether the right-hand list shows items or equipment */
+  private boolean selectedDropIsEquipment() {
+    return this.droppedItems.get(this.dropScroll + this.dropIndex).item_00 instanceof Equipment;
+  }
 
-    return slotCount;
+  /** Size of the list shown on the right, the same one that is drawn and swapped */
+  private int getInventoryCount() {
+    return this.selectedDropIsEquipment() ? this.equipment.size() : this.items.size();
   }
 
   private void handleDroppedScrollUp() {
@@ -462,6 +461,10 @@ public class TooManyItemsScreen extends MenuScreen {
   private void inventoryNavigateUp() {
     final int slotCount = this.getInventoryCount();
 
+    if(slotCount <= 0) {
+      return;
+    }
+
     if(this.invScroll + this.invIndex > 0 || (slotCount > 1 && this.allowWrapY)) {
       playMenuSound(1);
       this.handleInventoryScrollUp();
@@ -474,6 +477,10 @@ public class TooManyItemsScreen extends MenuScreen {
   private void inventoryNavigateDown() {
     final int slotCount = this.getInventoryCount();
 
+    if(slotCount <= 0) {
+      return;
+    }
+
     if(this.invScroll + this.invIndex < slotCount - 1 || (slotCount > 1 && this.allowWrapY)) {
       playMenuSound(1);
       this.handleInventoryScrollDown();
@@ -484,7 +491,7 @@ public class TooManyItemsScreen extends MenuScreen {
   }
 
   private void inventoryNavigateTop() {
-    if(this.invIndex != 0) {
+    if(this.getInventoryCount() > 0 && this.invIndex != 0) {
       playMenuSound(1);
       this.invIndex = 0;
       this.renderable_8011e204.y_44 = this.getSlotY(this.invIndex);
@@ -493,6 +500,10 @@ public class TooManyItemsScreen extends MenuScreen {
 
   private void inventoryNavigateBottom() {
     final int slotCount = this.getInventoryCount();
+
+    if(slotCount <= 0) {
+      return;
+    }
 
     if(this.invIndex != Math.min(INVENTORY_ITEM_LIST_SIZE, slotCount) - 1) {
       playMenuSound(1);
@@ -514,12 +525,7 @@ public class TooManyItemsScreen extends MenuScreen {
   }
 
   private void inventoryNavigatePageDown() {
-    final int slotCount;
-    if(this.droppedItems.get(this.dropIndex).item_00 instanceof Equipment) {
-      slotCount = gameState_800babc8.equipment_1e8.size();
-    } else {
-      slotCount = gameState_800babc8.items_2e9.getSize();
-    }
+    final int slotCount = this.getInventoryCount();
 
     if(this.invScroll + (INVENTORY_ITEM_LIST_SIZE - 1) < slotCount - (INVENTORY_ITEM_LIST_SIZE - 1)) {
       playMenuSound(1);
@@ -533,7 +539,7 @@ public class TooManyItemsScreen extends MenuScreen {
   }
 
   private void inventoryNavigateHome() {
-    if(this.invIndex > 0 || this.invScroll > 0) {
+    if(this.getInventoryCount() > 0 && (this.invIndex > 0 || this.invScroll > 0)) {
       playMenuSound(1);
       this.invIndex = 0;
       this.invScroll = 0;
@@ -544,10 +550,14 @@ public class TooManyItemsScreen extends MenuScreen {
   private void inventoryNavigateEnd() {
     final int slotCount = this.getInventoryCount();
 
+    if(slotCount <= 0) {
+      return;
+    }
+
     if(this.invScroll + this.invIndex != slotCount - 1) {
       playMenuSound(1);
-      this.invIndex = Math.min(INVENTORY_ITEM_LIST_SIZE - 1, slotCount - 1);
-      this.invScroll = slotCount - 1 - this.invIndex;
+      this.invIndex = OverflowListCursor.lastIndexOnPage(slotCount, INVENTORY_ITEM_LIST_SIZE);
+      this.invScroll = OverflowListCursor.scrollForEnd(slotCount, INVENTORY_ITEM_LIST_SIZE);
       this.renderable_8011e204.y_44 = this.getSlotY(this.invIndex);
     }
   }
@@ -580,7 +590,7 @@ public class TooManyItemsScreen extends MenuScreen {
     final boolean isItem = newItem.item_00 instanceof ItemStack;
     final MenuEntries<? extends InventoryEntry<?>> entries = isItem ? this.items : this.equipment;
 
-    if(this.invIndex + this.invScroll > entries.size() - 1) {
+    if(!OverflowListCursor.isSelectable(this.invScroll, this.invIndex, entries.size())) {
       return;
     }
 
