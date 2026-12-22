@@ -277,7 +277,8 @@ public class SMap extends EngineState<SMap> {
   private final MapTransitionData4c mapTransitionData_800cab24 = new MapTransitionData4c();
   private int mapTransitionTicks_800cab28;
 
-  public SubmapState smapLoadingStage_800cb430 = SubmapState.INIT_0;
+  // Loader threads move this on (and publish what they loaded before doing so), the render loop polls it, so it must be volatile
+  public volatile SubmapState smapLoadingStage_800cb430 = SubmapState.INIT_0;
   public Runnable menuTransition;
 
   private boolean returnedToSameSubmapAfterBattle_800cb448;

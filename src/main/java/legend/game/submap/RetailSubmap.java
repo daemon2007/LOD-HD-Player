@@ -182,7 +182,8 @@ public class RetailSubmap extends Submap {
   private boolean _800f7f0c;
 
   private Tim[] envTextures;
-  private EnvironmentFile pendingEnvironment;
+  // Written on a loader thread, read on the render thread
+  private volatile EnvironmentFile pendingEnvironment;
   private MV pendingSubmapCutMatrix;
   private boolean cameraReady;
   private final Object cameraLock = new Object();
@@ -525,8 +526,11 @@ public class RetailSubmap extends Submap {
     this.submapCutModel = null;
     this.submapCutAnim = null;
     this.pendingEnvironment = null;
-    this.pendingSubmapCutMatrix = null;
-    this.cameraReady = false;
+
+    synchronized(this.cameraLock) {
+      this.pendingSubmapCutMatrix = null;
+      this.cameraReady = false;
+    }
   }
 
   @Override
