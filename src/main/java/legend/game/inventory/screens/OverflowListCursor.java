@@ -4,6 +4,11 @@ package legend.game.inventory.screens;
 final class OverflowListCursor {
   private OverflowListCursor() { }
 
+  /** Number of rows drawn (and clickable) for a list of this many entries */
+  static int visibleRows(final int count, final int pageSize) {
+    return Math.max(0, Math.min(count, pageSize));
+  }
+
   /** Whether scroll + index points at an entry of a list with this many entries */
   static boolean isSelectable(final int scroll, final int index, final int count) {
     return index >= 0 && scroll >= 0 && scroll + index < count;

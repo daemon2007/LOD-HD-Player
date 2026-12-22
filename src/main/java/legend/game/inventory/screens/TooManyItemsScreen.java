@@ -285,7 +285,7 @@ public class TooManyItemsScreen extends MenuScreen {
     this.mouseY = (int)y;
 
     if(this.menuState == MenuState.DROPPED_8) {
-      for(int i = 0; i < Math.min(DROPPED_ITEM_LIST_SIZE, this.droppedItems.size()); i++) {
+      for(int i = 0; i < OverflowListCursor.visibleRows(this.droppedItems.size(), DROPPED_ITEM_LIST_SIZE); i++) {
         if(this.dropIndex != i && MathHelper.inBox((int)x, (int)y, 9, this.getSlotY(i), 171, 17)) {
           playMenuSound(1);
           this.dropIndex = i;
@@ -314,7 +314,7 @@ public class TooManyItemsScreen extends MenuScreen {
     }
 
     if(this.menuState == MenuState.DROPPED_8) {
-      for(int i = 0; i < this.droppedItems.size(); i++) {
+      for(int i = 0; i < OverflowListCursor.visibleRows(this.droppedItems.size(), DROPPED_ITEM_LIST_SIZE); i++) {
         if(MathHelper.inBox((int)x, (int)y, 9, this.getSlotY(i), 171, 17)) {
           playMenuSound(2);
           this.dropIndex = i;
@@ -417,17 +417,21 @@ public class TooManyItemsScreen extends MenuScreen {
   }
 
   private void droppedNavigateHome() {
-    if(this.dropIndex != 0) {
+    if(this.dropIndex != 0 || this.dropScroll != 0) {
       playMenuSound(1);
+      this.dropScroll = 0;
       this.dropIndex = 0;
       this.renderable_8011e200.y_44 = this.getSlotY(this.dropIndex);
     }
   }
 
   private void droppedNavigateEnd() {
-    if(this.dropIndex != this.droppedItems.size() - 1) {
+    final int count = this.droppedItems.size();
+
+    if(count > 0 && this.dropScroll + this.dropIndex != count - 1) {
       playMenuSound(1);
-      this.dropIndex = this.droppedItems.size() - 1;
+      this.dropIndex = OverflowListCursor.lastIndexOnPage(count, DROPPED_ITEM_LIST_SIZE);
+      this.dropScroll = OverflowListCursor.scrollForEnd(count, DROPPED_ITEM_LIST_SIZE);
       this.renderable_8011e200.y_44 = this.getSlotY(this.dropIndex);
     }
   }
@@ -600,10 +604,12 @@ public class TooManyItemsScreen extends MenuScreen {
       this.droppedItems.set(this.dropScroll + this.dropIndex, (MenuEntryStruct04<InventoryEntry<?>>)entries.get(this.invIndex + this.invScroll));
       entries.set(this.invIndex + this.invScroll, (MenuEntryStruct04)newItem);
 
+      // The count is the length of the displayed list. Writing the items back can merge stacks, which makes the real inventory shorter than
+      // the display, and using the real size on the next swap would then leave the last displayed entry out.
       if(isItem) {
-        setInventoryFromDisplay(this.items, gameState_800babc8.items_2e9, gameState_800babc8.items_2e9.getSize());
+        setInventoryFromDisplay(this.items, gameState_800babc8.items_2e9, this.items.size());
       } else {
-        setInventoryFromDisplay(this.equipment, gameState_800babc8.equipment_1e8, gameState_800babc8.equipment_1e8.size());
+        setInventoryFromDisplay(this.equipment, gameState_800babc8.equipment_1e8, this.equipment.size());
       }
 
       this.invScroll = 0;
@@ -624,9 +630,9 @@ public class TooManyItemsScreen extends MenuScreen {
     playMenuSound(2);
 
     if(this.droppedItems.get(this.dropScroll + this.dropIndex).item_00 instanceof Equipment) {
-      sortItems(this.equipment, gameState_800babc8.equipment_1e8, gameState_800babc8.equipment_1e8.size(), List.of(LodMod.ITEM_IDS));
+      sortItems(this.equipment, gameState_800babc8.equipment_1e8, gameState_800babc8.equipment_1e8.size(), List.of(LodMod.EQUIPMENT_IDS));
     } else {
-      sortItems(this.items, gameState_800babc8.items_2e9, gameState_800babc8.items_2e9.getSize(), List.of(LodMod.EQUIPMENT_IDS));
+      sortItems(this.items, gameState_800babc8.items_2e9, gameState_800babc8.items_2e9.getSize(), List.of(LodMod.ITEM_IDS));
     }
   }
 
