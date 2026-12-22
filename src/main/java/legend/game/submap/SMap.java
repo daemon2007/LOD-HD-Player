@@ -272,7 +272,7 @@ public class SMap extends EngineState<SMap> {
   }
 
   private NewRootStruct newrootPtr_800cab04;
-  private final Object newrootLock = new Object();
+  private final PendingLoad<NewRootStruct> newrootLoad = new PendingLoad<>("NEWROOT.RDT");
 
   private final MapTransitionData4c mapTransitionData_800cab24 = new MapTransitionData4c();
   private int mapTransitionTicks_800cab28;
@@ -4125,11 +4125,9 @@ public class SMap extends EngineState<SMap> {
       }
 
       case LOAD_NEWROOT_1 -> {
-        loadFile("\\SUBMAP\\NEWROOT.RDT").thenAccept(data -> {
-          synchronized(this.newrootLock) {
-            this.newrootPtr_800cab04 = new NewRootStruct(data);
-          }
-        });
+        // Loader turns a read failure into null data, so the parse is tracked as its own future to report it
+        this.newrootPtr_800cab04 = null;
+        this.newrootLoad.start(loadFile("\\SUBMAP\\NEWROOT.RDT").thenApply(NewRootStruct::new));
         loadDir("\\SUBMAP\\savepoint").thenAccept(files -> {
           this.savepointAnm1 = new AnmFile(files.get(0));
           this.savepointAnm2 = new AnmFile(files.get(1));
@@ -4142,10 +4140,11 @@ public class SMap extends EngineState<SMap> {
       }
 
       case WAIT_FOR_NEWROOT_2 -> {
-        synchronized(this.newrootLock) {
-          if(Loader.getLoadingFileCount() == 0 && this.newrootPtr_800cab04 != null) {
-            this.smapLoadingStage_800cb430 = SubmapState.LOAD_ENVIRONMENT_3;
-          }
+        final NewRootStruct newroot = this.newrootLoad.poll();
+
+        if(newroot != null && Loader.getLoadingFileCount() == 0) {
+          this.newrootPtr_800cab04 = newroot;
+          this.smapLoadingStage_800cb430 = SubmapState.LOAD_ENVIRONMENT_3;
         }
       }
 
