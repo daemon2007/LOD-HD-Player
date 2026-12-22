@@ -745,6 +745,12 @@ public class SMap extends EngineState<SMap> {
 
   private final PlayerFacingOrigin playerFacingOrigin = new PlayerFacingOrigin();
 
+  /** upstream issue 2895: only the player has pending smoothing, and a scripted turn of the player cancels it and the movement origin */
+  private void cancelPlayerSmoothing() {
+    this.collisionGeometry_800cbe08.playerRotationWasUpdated_800d1a8c = 0;
+    this.playerFacingOrigin.scriptedTurn();
+  }
+
   private boolean isPlayer(final SubmapObject210 sobj) {
     return this.sobjs_800c6880[0] != null && sobj == this.sobjs_800c6880[0].innerStruct_00;
   }
@@ -1818,6 +1824,11 @@ public class SMap extends EngineState<SMap> {
     final SubmapObject210 sobj = SCRIPTS.getObject(script.params_20[0].get(), SubmapObject210.class);
     final Model124 model = sobj.model_00;
 
+    // A scripted turn of the player always wins over movement smoothing, even when the yaw already matches
+    if(this.isPlayer(sobj)) {
+      this.cancelPlayerSmoothing();
+    }
+
     if(!flEq(model.coord2_14.transforms.rotate.x, x)) {
       sobj.finishInterpolatedRotationX();
 
@@ -1835,11 +1846,6 @@ public class SMap extends EngineState<SMap> {
 
     if(!flEq(model.coord2_14.transforms.rotate.y, y)) {
       sobj.finishInterpolatedRotationY();
-
-      // upstream issue 2895, broken in retail. This flag only belongs to the player; another actor's turn must not cancel it
-      if(this.isPlayer(sobj)) {
-        this.collisionGeometry_800cbe08.playerRotationWasUpdated_800d1a8c = 0;
-      }
 
       if((this.smapTicks_800c6ae0 - sobj.lastRotationTickY) >= 2 / vsyncMode_8007a3b8) {
         model.coord2_14.transforms.rotate.y = y;
@@ -2598,6 +2604,11 @@ public class SMap extends EngineState<SMap> {
   @Method(0x800e04b4L)
   private FlowControl scriptFaceCamera(final RunningScript<?> script) {
     final SubmapObject210 sobj = SCRIPTS.getObject(script.params_20[0].get(), SubmapObject210.class);
+
+    if(this.isPlayer(sobj)) {
+      this.cancelPlayerSmoothing();
+    }
+
     sobj.model_00.coord2_14.transforms.rotate.y = MathHelper.positiveAtan2(this.cameraPos_800c6aa0.z, this.cameraPos_800c6aa0.x);
     sobj.rotationFrames_188 = 0;
     return FlowControl.CONTINUE;
@@ -3439,6 +3450,10 @@ public class SMap extends EngineState<SMap> {
   @Method(0x800e2220L)
   private void unloadSmap() {
     LOGGER.info("Unloading submap");
+
+    // SMap is reused across map changes, so nothing from the old map's player turning may carry over
+    this.playerFacingOrigin.reset();
+    this.collisionGeometry_800cbe08.playerRotationWasUpdated_800d1a8c = 0;
 
     this.collisionGeometry_800cbe08.unloadCollision();
     this.clearLatches();

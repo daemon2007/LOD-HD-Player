@@ -56,4 +56,54 @@ class PlayerFacingOriginTest {
   void startsWithoutMovementOrigin() {
     assertFalse(new PlayerFacingOrigin().facingFromMovement());
   }
+
+  @Test
+  void scriptedTurnCancelsTheOriginEvenAfterWalking() {
+    final PlayerFacingOrigin origin = new PlayerFacingOrigin();
+    origin.renderTick();
+    origin.analogMagnitudeRead();
+    origin.playerFaced();
+    assertTrue(origin.facingFromMovement());
+
+    origin.scriptedTurn();
+    assertFalse(origin.facingFromMovement());
+
+    // A later move script that does not face the player must not bring the old origin back, and later ticks do not either
+    origin.renderTick();
+    origin.renderTick();
+    assertFalse(origin.facingFromMovement());
+  }
+
+  @Test
+  void movementFacingAfterAScriptedTurnWorksAgain() {
+    final PlayerFacingOrigin origin = new PlayerFacingOrigin();
+    origin.scriptedTurn();
+    origin.renderTick();
+    origin.analogMagnitudeRead();
+    origin.playerFaced();
+    assertTrue(origin.facingFromMovement());
+  }
+
+  @Test
+  void scriptedTurnForgetsAMagnitudeReadFromTheSameTick() {
+    final PlayerFacingOrigin origin = new PlayerFacingOrigin();
+    origin.renderTick();
+    origin.analogMagnitudeRead();
+    origin.scriptedTurn();
+    origin.playerFaced();
+    assertFalse(origin.facingFromMovement());
+  }
+
+  @Test
+  void resetOnUnloadClearsEverything() {
+    final PlayerFacingOrigin origin = new PlayerFacingOrigin();
+    origin.analogMagnitudeRead();
+    origin.playerFaced();
+    origin.analogMagnitudeRead();
+    origin.reset();
+    assertFalse(origin.facingFromMovement());
+
+    origin.playerFaced();
+    assertFalse(origin.facingFromMovement());
+  }
 }
