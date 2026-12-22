@@ -82,10 +82,11 @@ Explore the full **[Interactive Before / After Drag Showcase →](https://daemon
 
 ## Optional 4K Field Backgrounds (Credit: `qmqz`)
 
-Optional 4K field background artwork is provided separately by **`qmqz`**. Both links below carry the same file:
+Optional 4K field background artwork is provided separately by **`qmqz`**. All three links below carry the same file:
 
 - **Official download:** https://drive.google.com/drive/folders/1CxU0UhbBCANn4AnsIKWYmYQwGX2cTgZl
 - **Alternate download (approved by qmqz):** https://drive.google.com/file/d/116NG_674djfnOzG64J9LFJxvcxrS74uX/view
+- **Second alternate download (OneDrive, approved by qmqz):** https://1drv.ms/u/c/b3012d88a0f49a69/IQCChYJ-1MfYTKGD2Kwjxk19AUSH_IOK_4qnl7ZhiYafLEo?e=VddH4W
 
 Extract the pack **outside** your Player folder (do **not** copy its JARs into `state/mods`), open **`HD Backgrounds.cmd`** beside `Play HD.cmd`, select the extracted folder containing `mods`, pick **General** or **All verified**, and click **Save**. Player ships ten pinned SHA-256 fingerprints in `runtime/scenery-seed.json` (and no pack data or JARs); modified modules are flagged **Experimental** and require explicit consent because JARs can run arbitrary Java code with your Windows account permissions. Known limits: visible seams in some areas and higher VRAM usage. Full guide: [External Scenery Guide](docs/external-scenery.md).
 
