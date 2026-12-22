@@ -4135,9 +4135,9 @@ public class SMap extends EngineState<SMap> {
       }
 
       case START_LOADING_MEDIA_10 -> {
+        this.submap.prepareEnv();
         worldToScreenMatrix_800c3548.transpose(this.screenToWorldMatrix_800cbd40);
 
-        this.submap.prepareEnv();
         this.restoreSubmapAfterBattleOrSetPositionToCollisionPrimitive(submapScene_80052c34);
         this.initCamera(submapScene_80052c34);
         this.clearSubmapFlags();
