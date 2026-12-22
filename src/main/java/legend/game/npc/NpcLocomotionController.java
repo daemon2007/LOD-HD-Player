@@ -111,7 +111,10 @@ public final class NpcLocomotionController {
       this.gait = next;
       this.gaitTicks = 0;
     }
-    this.runWeight = next == Gait.LOCOMOTE ? smooth((float)((this.velocity / leg - .075) / .04)) : 0;
+    // Short legs increase cadence even at a walk. Use the larger body segment for
+    // gait selection only. Foot phase still follows the rig's measured strides.
+    final double gaitScale = Math.max(leg, this.calibration.actorHeight - leg);
+    this.runWeight = next == Gait.LOCOMOTE ? smooth((float)((this.velocity / gaitScale - .075) / .04)) : 0;
     this.gaitTicks = Math.min(5, this.gaitTicks + dt);
     if(!vertical) {
       switch(next) {

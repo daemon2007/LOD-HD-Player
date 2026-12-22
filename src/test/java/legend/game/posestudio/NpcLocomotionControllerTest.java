@@ -28,6 +28,25 @@ class NpcLocomotionControllerTest {
     return this.controller.step(LOCOMOTION_CYCLE, this.root, 0, 0, 1, dt, false, true);
   }
 
+  @Test void shortLegsWalkAtBothScriptSpeedsAndCanStillRun() throws IOException {
+    for(final float dt : new float[] {.5f, 1}) {
+      this.controller = new NpcLocomotionController(NpcLocomotionPack.loadBundledDefault(),
+        new NpcLocomotionController.Calibration(.4f, .368f, .54f, 1));
+      this.move(0, dt);
+      for(final float speed : new float[] {.038f, .052f}) {
+        for(int i = 0; i < 32; i++) this.move(speed * dt, dt);
+        final var walk = this.move(speed * dt, dt).pose();
+        assertEquals(LOCOMOTE, walk.gait());
+        assertTrue(walk.runWeight() < .25f);
+        final var step = this.move(speed * dt, dt).pose();
+        assertEquals(speed * dt / (.368 + .172 * step.runWeight()),
+          Math.IEEEremainder(step.phase() - walk.phase(), 1), 1e-5);
+      }
+      for(int i = 0; i < 32; i++) this.move(.08f * dt, dt);
+      assertEquals(1, this.move(.08f * dt, dt).pose().runWeight());
+    }
+  }
+
   @Test void walkRunHysteresisAndDisplacementLockedReverse() {
     assertEquals(IDLE, this.move(.004f, 6).pose().gait());
     assertEquals(LOCOMOTE, this.move(.053f, 1).pose().gait());

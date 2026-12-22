@@ -38,6 +38,22 @@ class NpcLocomotionTest {
 
   @TempDir Path temp;
 
+  @Test void bundledRunLeansForwardAndWalkStaysUpright() throws IOException {
+    final var pack = NpcLocomotionPack.loadBundledDefault();
+    final var pose = new NpcLocomotionPack.PoseOut();
+    final var rotation = new Quaternionf();
+    for(final var clip : List.of(WALK, RUN)) {
+      final int count = pack.clipInfo(clip).sampleCount();
+      for(int i = 0; i < count; i++) {
+        pack.sample(clip, (float)i / count, pose);
+        assertTrue(pose.rotation("Spine1", rotation));
+        final var up = rotation.transform(new Vector3f(0, 1, 0));
+        final double lean = Math.toDegrees(Math.atan2(up.z, up.y));
+        assertTrue(clip == RUN ? lean > 4 && lean < 9 : Math.abs(lean) < 2, clip + " lean " + lean);
+      }
+    }
+  }
+
   @Test void bundledPackWrapsNormalizedRotationsAndHipBob() throws IOException {
     final var pack = NpcLocomotionPack.loadBundledDefault();
     assertTrue(pack.canonicalLegLength() > 0);
