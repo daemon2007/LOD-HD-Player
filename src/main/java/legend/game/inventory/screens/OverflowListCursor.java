@@ -1,7 +1,13 @@
 package legend.game.inventory.screens;
 
+import java.util.List;
+
 /** Index rules for the scrolling inventory list of the "too many items" screen, so an empty list can never give a negative or out-of-range selection. */
 final class OverflowListCursor {
+  static <T> void claim(final List<T> items, final List<? extends T> drops, final int index) {
+    items.add(drops.remove(index));
+  }
+
   private OverflowListCursor() { }
 
   /** Number of rows drawn (and clickable) for a list of this many entries */

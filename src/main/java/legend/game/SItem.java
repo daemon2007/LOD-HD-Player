@@ -667,10 +667,17 @@ public final class SItem {
   public static void setInventoryFromDisplay(final List<MenuEntryStruct04<ItemStack>> display, final Inventory out, final int count) {
     out.clear();
 
-    //LAB_800239ec
-    for(int i = 0; i < count; i++) {
-      if((display.get(i).flags_02 & 0x1000) == 0) {
-        out.give(display.get(i).item_00, true);
+    // A previous give may have emptied a row in place. It consumes no inventory slot.
+    int remaining = count;
+    for(final MenuEntryStruct04<ItemStack> row : display) {
+      if(remaining <= 0) {
+        break;
+      }
+      if(!row.isEmpty()) {
+        remaining--;
+        if((row.flags_02 & 0x1000) == 0) {
+          out.give(row.item_00, true);
+        }
       }
     }
   }

@@ -46,6 +46,36 @@ class OverflowListCursorTest {
     checkSwap(4, 2, 2);
   }
 
+  @Test
+  void partialMergeLeavesOne() {
+    checkSwap(4, 3, 2);
+  }
+
+  @Test
+  void singletonsNeverMerge() {
+    checkSwap(1, 1, 1);
+  }
+
+  @Test
+  void discardThenSortLeavesOneStack() {
+    final Inventory bag = new Inventory();
+    bag.disableEvents();
+    final Item a = item(4);
+    final var rows = new ArrayList<MenuEntryStruct04<ItemStack>>();
+    rows.add(new MenuEntryStruct04<>(new ItemStack(a)));
+    rows.add(new MenuEntryStruct04<>(new ItemStack(item(1))));
+    rows.add(new MenuEntryStruct04<>(new ItemStack(a)));
+    rows.remove(1);
+    SItem.setInventoryFromDisplay(rows, bag, rows.size());
+    rows.removeIf(MenuEntryStruct04::isEmpty);
+    rows.sort(Comparator.comparing(row -> !row.isEmpty()));
+    SItem.setInventoryFromDisplay(rows, bag, rows.size());
+    assertEquals(1, bag.getSize());
+    assertEquals(2, total(bag, a));
+    SItem.setInventoryFromDisplay(List.of(new MenuEntryStruct04<>(ItemStack.EMPTY)), bag, 1);
+    assertTrue(bag.isEmpty());
+  }
+
   private static void checkSwap(final int max, final int first, final int second) {
     final Inventory bag = new Inventory();
     bag.disableEvents();
@@ -66,6 +96,17 @@ class OverflowListCursorTest {
       assertEquals(1, total(bag, c));
       assertEquals(0, total(bag, b));
       assertTrue(dropped.item_00.getItem() == b && dropped.getSize() == 1);
+    }
+    if(first + second <= max) {
+      rows.removeIf(MenuEntryStruct04::isEmpty);
+      final var drops = new ArrayList<>(List.of(dropped));
+      OverflowListCursor.claim(rows, drops, 0);
+      SItem.setInventoryFromDisplay(rows, bag, rows.size());
+      assertTrue(drops.isEmpty());
+      assertEquals(3, bag.getSize());
+      assertEquals(1, total(bag, b));
+      assertEquals(1, total(bag, c));
+      assertEquals(first + second, total(bag, a));
     }
   }
 

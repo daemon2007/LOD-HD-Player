@@ -87,6 +87,7 @@ public class TooManyItemsScreen extends MenuScreen {
 
   private final MenuEntries<Equipment> equipment = new MenuEntries<>();
   private final MenuEntries<ItemStack> items = new MenuEntries<>();
+  private int itemSlots;
   private final MenuEntries<InventoryEntry<?>> droppedItems = new MenuEntries<>();
 
   public TooManyItemsScreen() {
@@ -98,6 +99,7 @@ public class TooManyItemsScreen extends MenuScreen {
     switch(this.menuState) {
       case LOAD_ITEMS_1 -> {
         loadItemsAndEquipmentForDisplay(this.equipment, this.items, 0x1L);
+        this.itemSlots = this.items.size();
 
         // Use a temp inventory to merge stacks where appropriate
         final Inventory temp = new Inventory();
@@ -225,7 +227,9 @@ public class TooManyItemsScreen extends MenuScreen {
       }
 
       case UNLOAD_12 -> {
-        this.renderItemLists(false, this.droppedItems.get(this.dropScroll + this.dropIndex).item_00, 0);
+        if(!this.droppedItems.isEmpty()) {
+          this.renderItemLists(false, this.droppedItems.get(this.dropScroll + this.dropIndex).item_00, 0);
+        }
 
         if(fullScreenEffect_800bb140.currentColour_28 >= 0xff) {
           menuStack.popScreen();
@@ -264,6 +268,14 @@ public class TooManyItemsScreen extends MenuScreen {
 
     if((mode & 0x1) != 0) {
       renderMenuItems(194, 33, entries, this.invScroll, INVENTORY_ITEM_LIST_SIZE, this.invUpArrow, this.invDownArrow);
+      if(entries == this.items && this.items.size() < this.itemSlots) {
+        final int slot = this.items.size() - this.invScroll;
+        if(slot < INVENTORY_ITEM_LIST_SIZE) {
+          renderText("+", 215, 34 + slot * 17, UI_TEXT);
+        } else {
+          this.invDownArrow.flags_00 &= ~Renderable58.FLAG_INVISIBLE;
+        }
+      }
     }
 
     if((mode & 0x2) != 0 && OverflowListCursor.isSelectable(this.invScroll, this.invIndex, entries.size())) {
@@ -365,7 +377,7 @@ public class TooManyItemsScreen extends MenuScreen {
 
   /** Size of the list shown on the right, the same one that is drawn and swapped */
   private int getInventoryCount() {
-    return this.selectedDropIsEquipment() ? this.equipment.size() : this.items.size();
+    return this.selectedDropIsEquipment() ? this.equipment.size() : Math.min(this.itemSlots, this.items.size() + 1);
   }
 
   private void handleDroppedScrollUp() {
@@ -594,7 +606,24 @@ public class TooManyItemsScreen extends MenuScreen {
     final boolean isItem = newItem.item_00 instanceof ItemStack;
     final MenuEntries<? extends InventoryEntry<?>> entries = isItem ? this.items : this.equipment;
 
-    if(!OverflowListCursor.isSelectable(this.invScroll, this.invIndex, entries.size())) {
+    if(!OverflowListCursor.isSelectable(this.invScroll, this.invIndex, this.getInventoryCount())) {
+      return;
+    }
+
+    // The + row claims a freed slot without exchanging anything.
+    if(isItem && this.invIndex + this.invScroll == this.items.size()) {
+      OverflowListCursor.claim(this.items, (List)this.droppedItems, this.dropScroll + this.dropIndex);
+      this.writeItems();
+      this.escapeMenuState9();
+      if(this.droppedItems.isEmpty()) {
+        unloadRenderable(this.renderable_8011e200);
+        startFadeEffect(1, 10);
+        this.menuState = MenuState.UNLOAD_12;
+      } else {
+        this.dropScroll = Math.min(this.dropScroll, Math.max(0, this.droppedItems.size() - DROPPED_ITEM_LIST_SIZE));
+        this.dropIndex = Math.min(this.dropIndex, this.droppedItems.size() - 1 - this.dropScroll);
+        this.renderable_8011e200.y_44 = this.getSlotY(this.dropIndex);
+      }
       return;
     }
 
@@ -604,10 +633,8 @@ public class TooManyItemsScreen extends MenuScreen {
       this.droppedItems.set(this.dropScroll + this.dropIndex, (MenuEntryStruct04<InventoryEntry<?>>)entries.get(this.invIndex + this.invScroll));
       entries.set(this.invIndex + this.invScroll, (MenuEntryStruct04)newItem);
 
-      // The count is the length of the displayed list. Writing the items back can merge stacks, which makes the real inventory shorter than
-      // the display, and using the real size on the next swap would then leave the last displayed entry out.
       if(isItem) {
-        setInventoryFromDisplay(this.items, gameState_800babc8.items_2e9, this.items.size());
+        this.writeItems();
       } else {
         setInventoryFromDisplay(this.equipment, gameState_800babc8.equipment_1e8, this.equipment.size());
       }
@@ -621,6 +648,11 @@ public class TooManyItemsScreen extends MenuScreen {
     }
   }
 
+  private void writeItems() {
+    setInventoryFromDisplay(this.items, gameState_800babc8.items_2e9, this.items.size());
+    this.items.removeIf(MenuEntryStruct04::isEmpty);
+  }
+
   private void sortMenuState9() {
     if(this.menuState != MenuState.INVENTORY_9) {
       playMenuSound(40);
@@ -632,7 +664,12 @@ public class TooManyItemsScreen extends MenuScreen {
     if(this.droppedItems.get(this.dropScroll + this.dropIndex).item_00 instanceof Equipment) {
       sortItems(this.equipment, gameState_800babc8.equipment_1e8, gameState_800babc8.equipment_1e8.size(), List.of(LodMod.EQUIPMENT_IDS));
     } else {
-      sortItems(this.items, gameState_800babc8.items_2e9, gameState_800babc8.items_2e9.getSize(), List.of(LodMod.ITEM_IDS));
+      sortItems(this.items, gameState_800babc8.items_2e9, this.items.size(), List.of(LodMod.ITEM_IDS));
+      if(this.items.removeIf(MenuEntryStruct04::isEmpty)) {
+        this.invScroll = 0;
+        this.invIndex = 0;
+        this.renderable_8011e204.y_44 = this.getSlotY(0);
+      }
     }
   }
 
