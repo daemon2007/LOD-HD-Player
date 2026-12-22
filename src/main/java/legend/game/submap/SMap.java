@@ -4133,6 +4133,8 @@ public class SMap extends EngineState<SMap> {
     //LAB_800e5ac4
     switch(this.smapLoadingStage_800cb430) {
       case INIT_0 -> {
+        // FMV transitions schedule unload separately in postScriptTick.
+        this.playerFacingOrigin.reset();
         vsyncMode_8007a3b8 = 1;
         SCRIPTS.setFramesPerTick(2);
 
