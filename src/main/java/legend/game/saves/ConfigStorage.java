@@ -69,7 +69,7 @@ public final class ConfigStorage {
     saveConfig(configs, location, data, size);
 
     try {
-      Files.write(file, data.slice(0, size.get()).getBytes());
+      AtomicFileWriter.write(file, data.slice(0, size.get()).getBytes());
     } catch(final IOException e) {
       LOGGER.warn("Failed to save config file %s", file);
       LOGGER.warn("Exception", e);

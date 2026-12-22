@@ -28,7 +28,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.PathMatcher;
 import java.nio.file.Paths;
-import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.FileTime;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -362,7 +361,7 @@ public final class SaveManager {
       final Path file = gameState.campaign.path.resolve(fileName + ".dsav");
 
       Files.createDirectories(gameState.campaign.path);
-      Files.write(file, bytes, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE);
+      AtomicFileWriter.write(file, bytes);
       return file;
     } catch(final IOException e) {
       throw new SaveFailedException("Failed to save game", e);
