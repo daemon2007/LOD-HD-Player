@@ -1,5 +1,13 @@
 package legend.game.inventory.screens;
 
+import legend.game.SItem;
+import legend.game.inventory.Inventory;
+import legend.game.inventory.Item;
+import legend.game.inventory.ItemStack;
+import legend.game.types.MenuEntryStruct04;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -7,6 +15,69 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class OverflowListCursorTest {
+  @org.junit.jupiter.api.BeforeAll
+  static void registerEmptyStackItem() throws ReflectiveOperationException {
+    // ItemStack.EMPTY needs the core sentinel before the mod loader has started.
+    final var field = org.legendofdragoon.modloader.registries.Registry.class.getDeclaredField("entries");
+    field.setAccessible(true);
+    final var entries = (java.util.Map<?, ?>)field.get(legend.core.GameEngine.REGISTRIES.items);
+    final var nothing = legend.game.modding.coremod.CoreMod.NOTHING;
+    if(!entries.containsKey(nothing.getId())) {
+      ((java.util.Map)entries).put(nothing.getId(), new legend.game.modding.coremod.NothingItem());
+      try {
+        assertTrue(ItemStack.EMPTY.isEmpty());
+      } finally {
+        entries.remove(nothing.getId());
+        nothing.clear();
+      }
+    }
+  }
+
+  private static Item item(final int limit) {
+    return new Item(null, 0) {
+      public int getMaxStackSize(final ItemStack stack) { return limit; }
+      public boolean canBeUsed(final ItemStack stack, final UsageLocation location) { return false; }
+      public boolean canTarget(final ItemStack stack, final TargetType type) { return false; }
+    };
+  }
+
+  @Test
+  void fullSwapThenSortTwice() {
+    checkSwap(4, 2, 2);
+  }
+
+  private static void checkSwap(final int max, final int first, final int second) {
+    final Inventory bag = new Inventory();
+    bag.disableEvents();
+    bag.setMaxSize(3);
+    final Item a = item(max), b = item(max), c = item(max);
+    bag.give(new ItemStack(a, first));
+    bag.give(b);
+    bag.give(c);
+    final List<MenuEntryStruct04<ItemStack>> rows = new ArrayList<>();
+    bag.forEach(stack -> rows.add(new MenuEntryStruct04<>(stack)));
+    final var dropped = rows.set(1, new MenuEntryStruct04<>(new ItemStack(a, second)));
+    SItem.setInventoryFromDisplay(rows, bag, rows.size());
+    for(int i = 0; i < 2; i++) {
+      // Bag icon precedes normal items. Avoid booting the registry and renderer.
+      rows.sort(Comparator.comparing(row -> !row.isEmpty()));
+      SItem.setInventoryFromDisplay(rows, bag, bag.getSize());
+      assertEquals(first + second, total(bag, a));
+      assertEquals(1, total(bag, c));
+      assertEquals(0, total(bag, b));
+      assertTrue(dropped.item_00.getItem() == b && dropped.getSize() == 1);
+    }
+  }
+
+  private static int total(final Inventory bag, final Item item) {
+    int sum = 0;
+    for(final ItemStack stack : bag) {
+      assertFalse(stack.isEmpty());
+      if(stack.getItem() == item) sum += stack.getSize();
+    }
+    return sum;
+  }
+
   private static final int PAGE = 7;
 
   @Test
