@@ -90,6 +90,8 @@ code {
   gap: 26px;
 }
 
+.nav-links a { white-space: nowrap; }
+
 .nav-links a {
   color: var(--muted);
   font-size: 0.9rem;
@@ -805,6 +807,13 @@ html[lang="zh-Hans"] .preview-zh { display: none; }
 .section-head .preview-zh { margin-top: 8px; }
 .preview-note { margin: 16px 0 0; color: var(--muted); font-size: 0.87rem; }
 
+/* The full menu needs the room of the small download button */
+@media (min-width: 961px) and (max-width: 1200px) {
+  .navbar .btn-sm { display: none; }
+  .nav-links { gap: 14px; }
+  .nav-links a { font-size: 0.86rem; }
+}
+
 @media (max-width: 960px) {
   .nav-links { display: none; }
   .feature-grid { grid-template-columns: 1fr; }
@@ -820,4 +829,9 @@ html[lang="zh-Hans"] .preview-zh { display: none; }
   .steps-grid { grid-template-columns: 1fr; }
   .compare-stage { aspect-ratio: 4 / 3; }
   .navbar .btn-sm { display: none; }
+  .hero-actions .btn-primary { max-width: 100%; padding: 13px 12px; gap: 7px; font-size: 0.88rem; white-space: normal; }
+}
+
+@media (min-width: 351px) {
+  .brand { white-space: nowrap; }
 }
