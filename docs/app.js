@@ -44,6 +44,12 @@
   const tabs = Array.from(document.querySelectorAll('.scene-tab'));
   const presets = Array.from(document.querySelectorAll('.preset-btn'));
 
+  let captionText = scenes.queenfury.caption;
+  function showCaption() {
+    captionEl.textContent = window.siteText ? window.siteText(captionText) : captionText;
+  }
+  document.addEventListener('sitelanguage', showCaption);
+
   let currentPos = 50;
   let dragging = false;
 
@@ -110,7 +116,8 @@
       });
       imgBefore.src = scene.before;
       imgAfter.src = scene.after;
-      captionEl.textContent = scene.caption;
+      captionText = scene.caption;
+      showCaption();
       setPos(50);
     });
   });
@@ -121,5 +128,6 @@
     });
   });
 
+  showCaption();
   setPos(50);
 })();
