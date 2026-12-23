@@ -1,11 +1,8 @@
-"""Build the next LOD HD Player Full-ZIP release and its latest.json on top of the published v0.1.8-beta ZIP.
+"""Build the LOD HD Player v0.1.9-beta Full-ZIP release and its latest.json on top of the published v0.1.8-beta ZIP.
 
 Same method as build_player_v018.py. The base is the exact published Player v0.1.8 ZIP. Only the engine, the launcher
 files and built-in NPC batches may change: every other catalog asset, state file and dependency must already be in the
 base. The engine is a clean offline build of HEAD.
-
-VERSION is a placeholder. Choosing the real version number is the owner's decision; edit it (and SUMMARY) in the
-release commit. Do not publish a package built with the placeholder.
 
     python -I build_player_v019.py <Windows x64 Java 25 folder> <v0.1.8 ZIP> <new output folder> --npc-packages <AI_Models/NPC>
 """
@@ -23,8 +20,8 @@ from stage_player_v016 import build_jar
 
 BASE_SHA = '3e7325ae4a7d9e33348c3888e6eef8d2f51d7ebdc7baa230e4b9b1dfd8f5bfc0'
 BASE_RELEASE = 'sc-hd-player-v0.1.8-beta'
-VERSION = '0.1.99-beta'  # placeholder: unpublished local test label
-SUMMARY = 'Unpublished local test build: upstream bug fixes, texture-leak and safe-save fixes, and three HD farmers.'
+VERSION = '0.1.9-beta'
+SUMMARY = 'Bug and stability fixes, three HD farmers, and a Setup that recovers from an unfinished install.'
 # Tracked runtime files under these folders are shipped as state files. A catalog pin that differs from the base ZIP (a changed
 # file) or a pinned file the base never had (an added one) is taken from the built commit, in the line-ending form the pin
 # names. After the package is assembled every tracked file is checked again, and the build stops on any gap.
