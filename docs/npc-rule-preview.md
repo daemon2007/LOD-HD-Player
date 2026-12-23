@@ -1,6 +1,6 @@
 # NPC replacements (Developer Documentation)
 
-> **Status:** `v0.1.8-beta` and earlier ship no NPC packages. Built-in NPCs, described below, first ship in a later release.
+> **Status:** `v0.1.8-beta` and earlier ship no NPC packages. `v0.1.9-beta` is the first release with built-in NPCs: three HD farmers.
 
 **Play HD** can replace field NPCs from two sources. Party actors and specialized built-ins remain protected.
 
