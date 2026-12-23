@@ -87,9 +87,12 @@ function Import-LegacySaves([string]$Root, [string]$Control) {
     $answer = [IO.File]::ReadAllText($choice,$utf8) | ConvertFrom-Json
     if ($answer.complete -or !$answer.copy) { return }
   }
-  foreach ($folder in 'LOD HD Player Beta 0.1.3','LOD HD Player Beta 0.1.2','LOD HD Player Beta') {
+  $candidates = @('LOD HD Player Beta 0.1.3','LOD HD Player Beta 0.1.2','LOD HD Player Beta')
+  # Setup records a full path here when it set an unfinished older install aside and the player asked for its saves.
+  if ($answer -and [IO.Path]::IsPathRooted([string]$answer.folder)) { $candidates = @([string]$answer.folder) }
+  foreach ($folder in $candidates) {
     if ($answer -and $answer.folder -cne $folder) { continue }
-    $legacy = Get-Ordinary (Join-Path $env:LOCALAPPDATA $folder) -MayBeMissing
+    $legacy = Get-Ordinary ([IO.Path]::Combine($env:LOCALAPPDATA,$folder)) -MayBeMissing
     if ($Root -ieq $legacy) { continue }
     $files = @(Get-SaveFiles (Get-Member $legacy 'state/saves') | Where-Object path -Like '*.dsav')
     if (!$files.Count) { continue }

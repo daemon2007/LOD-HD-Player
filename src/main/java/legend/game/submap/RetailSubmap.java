@@ -182,6 +182,11 @@ public class RetailSubmap extends Submap {
   private boolean _800f7f0c;
 
   private Tim[] envTextures;
+  // Written on a loader thread, read on the render thread
+  private volatile EnvironmentFile pendingEnvironment;
+  private MV pendingSubmapCutMatrix;
+  private boolean cameraReady;
+  private final Object cameraLock = new Object();
   private Texture backgroundTexture;
   private Rect4i backgroundRect;
   private Obj backgroundObj;
@@ -520,6 +525,12 @@ public class RetailSubmap extends Submap {
 
     this.submapCutModel = null;
     this.submapCutAnim = null;
+    this.pendingEnvironment = null;
+
+    synchronized(this.cameraLock) {
+      this.pendingSubmapCutMatrix = null;
+      this.cameraReady = false;
+    }
   }
 
   @Override
@@ -742,6 +753,20 @@ public class RetailSubmap extends Submap {
 
     GPU.uploadData15(new Rect4i(1008, 256, submapCutTexture.getImageRect().w, submapCutTexture.getImageRect().h), submapCutTexture.getImageData());
 
+    // The matrix needs the camera, which prepareEnv sets. If that has already happened finish it now, otherwise prepareEnv finishes it.
+    synchronized(this.cameraLock) {
+      if(this.cameraReady) {
+        this.applySubmapCutMatrix(submapCutMatrix);
+      } else {
+        this.pendingSubmapCutMatrix = submapCutMatrix;
+      }
+    }
+
+    this.submapModel_800d4bf8.uvAdjustments_9d = new UvAdjustmentMetrics14(17, 1008, 256);
+    initModel(this.submapModel_800d4bf8, this.submapCutModel, this.submapCutAnim);
+  }
+
+  private void applySubmapCutMatrix(final MV submapCutMatrix) {
     // The submap cut model is rendered without using the camera matrix, so we multiply its transforms
     // by the inverse of the camera matrix to cancel out the camera multiplication in the shader
     final Matrix4f inverseW2s = new Matrix4f(worldToScreenMatrix_800c3548).setTranslation(worldToScreenMatrix_800c3548.transfer)
@@ -749,18 +774,18 @@ public class RetailSubmap extends Submap {
     this.submapCutMatrix_800d4bb0
       .set(submapCutMatrix).setTranslation(submapCutMatrix.transfer)
       .mulLocal(inverseW2s);
-
-    this.submapModel_800d4bf8.uvAdjustments_9d = new UvAdjustmentMetrics14(17, 1008, 256);
-    initModel(this.submapModel_800d4bf8, this.submapCutModel, this.submapCutAnim);
   }
 
   @Override
   public void prepareSobjModel(final SubmapObject210 sobj) {
     if(this.sobjTextureOverrides.containsKey(sobj.sobjIndex_12e)) {
-      sobj.texture = Texture.create("Sobj " + sobj.sobjIndex_12e + " texture override", this.sobjTextureOverrides.get(sobj.sobjIndex_12e));
+      // The character changed model; the previous override is freed after the new one exists
+      sobj.texture = SobjTextures.replace(sobj.texture, () -> Texture.create("Sobj " + sobj.sobjIndex_12e + " texture override", this.sobjTextureOverrides.get(sobj.sobjIndex_12e)));
       final Tim oldTexture = this.pxls.get(sobj.sobjIndex_12e);
       TmdObjLoader.fromModel("SobjModel (index " + sobj.sobjIndex_12e + ')', sobj.model_00, oldTexture.getImageRect().w * oldTexture.getBpp().widthDivisor, oldTexture.getImageRect().h);
     } else {
+      // The new model has no override: an earlier one must not stay attached to it
+      sobj.texture = SobjTextures.replace(sobj.texture, null);
       TmdObjLoader.fromModel("SobjModel (index " + sobj.sobjIndex_12e + ')', sobj.model_00);
     }
   }
@@ -885,7 +910,11 @@ public class RetailSubmap extends Submap {
     }
 
     //LAB_800e5430
-    this.loadEnvironment(new EnvironmentFile(files.get(0)));
+    synchronized(this.cameraLock) {
+      this.cameraReady = false;
+    }
+
+    this.pendingEnvironment = new EnvironmentFile(files.get(0));
     this.collisionGeometry.loadCollision(new TmdWithId("Background " + mapName, files.get(2)), files.get(1));
 
     submapEnvState_80052c44 = SubmapEnvState.CHECK_TRANSITIONS_1_2;
@@ -914,6 +943,20 @@ public class RetailSubmap extends Submap {
   @Override
   public void prepareEnv() {
     LOGGER.info("Submap cut %d preparing environment", this.cut);
+
+    // Set the camera and calculate the foreground depths together on the render thread.
+    this.loadEnvironment(this.pendingEnvironment);
+    this.pendingEnvironment = null;
+
+    // The overlay model's matrix needs the camera set by the line above. If the overlay finished loading first, finish its matrix now.
+    synchronized(this.cameraLock) {
+      this.cameraReady = true;
+
+      if(this.pendingSubmapCutMatrix != null) {
+        this.applySubmapCutMatrix(this.pendingSubmapCutMatrix);
+        this.pendingSubmapCutMatrix = null;
+      }
+    }
 
     final Tim[] tims = new Tim[this.envTextureCount_800cb584];
     final Rect4i[] rects = new Rect4i[this.envTextureCount_800cb584];

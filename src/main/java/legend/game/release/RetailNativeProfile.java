@@ -113,7 +113,8 @@ final class RetailNativeProfile {
     final int count = this.expectedTree.get("files").getAsInt();
     final Set<String> missingAudio = new TreeSet<>(this.audio.keySet());
     entries.forEach(entry -> missingAudio.remove(entry.name()));
-    require(missingAudio.isEmpty(), "Missing converted audio: " + String.join(", ", missingAudio) + ". Extract your original discs again.");
+    require(missingAudio.isEmpty(), "Missing converted audio: " + String.join(", ", missingAudio)
+        + ". The audio conversion did not produce these files. Run Setup again in a new extraction folder; if the same files are missing again, report this message.");
     require(entries.size() == count, "Retail profile expects " + count + " required paths, found " + entries.size() + " in " + root);
     final var tree = ReleaseFiles.digest();
     final Set<String> seenOgg = new HashSet<>();
@@ -138,7 +139,8 @@ final class RetailNativeProfile {
           }
         } catch(final IOException e) {
           throw new IOException(entry.name() + ": " + e.getMessage()
-              + ". This converted audio file is damaged or incomplete. Extract your original discs again.", e);
+              + ". This converted audio file is damaged or incomplete (it is not merely encoded differently). This message alone does not show a problem with your discs."
+              + " Run Setup again in a new extraction folder; if the same file fails again, report this message.", e);
         }
         checksum = ogg.sha256();
         seenOgg.add(entry.name());
@@ -158,7 +160,8 @@ final class RetailNativeProfile {
     final String hash = HexFormat.of().formatHex(tree.digest());
     require(seenOgg.equals(this.audio.keySet()) && referenceBytes == this.expectedTree.get("bytes").getAsLong()
         && hash.equals(this.expectedTree.get("sha256").getAsString()),
-        "Native data does not match the qualified retail profile (tree " + hash + "). Select the original, verified version-5 files root.");
+        "Native data does not match the qualified retail profile (tree " + hash + "). The files differ from the tested original game data in more than"
+        + " harmless audio encoding. Right after Setup read your discs, report this message; when choosing an existing folder, select the original, verified version-5 files root.");
     if(audioVariants != 0) {
       progress.accept("Note: " + audioVariants + " of " + this.audio.size() + " converted audio files differ from the tested copy, "
           + "but they are complete and undamaged. Some computers convert audio slightly differently. Continuing.");

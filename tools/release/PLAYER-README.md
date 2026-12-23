@@ -8,6 +8,10 @@
 
 Player v0.1.4 and later install to `%LOCALAPPDATA%\LOD HD Player` by default. On a fresh install, Setup offers to copy saves from an earlier v0.1.3 or v0.1.2 Player folder if it finds any. The old folder stays available.
 
+If an earlier Setup stopped before finishing, it leaves an unfinished folder behind. When you run a newer Setup on that folder, Setup moves the whole folder aside, unchanged and with nothing deleted, to a new name next to it (for example `LOD HD Player (unfinished setup 2026-12-22)`), tells you where it went, and starts a fresh install. If that folder holds saves, Setup offers to copy them. Setup does this only when it can tell the folder is an unfinished install from an older Player with no other Player operation or game running; otherwise it stops and changes nothing. If Setup cannot move the folder, close any program using it and run Setup again. Running Setup from an older download over an unfinished install from a newer Player stops with a message and changes nothing.
+
+If a folder named `LOD HD Player Retail Data` is already there from an earlier attempt, Setup does not reuse or delete it: it extracts the game files to the next free name (`LOD HD Player Retail Data 2`) and says so. When you choose the extraction folder yourself, it must not exist yet.
+
 ## Update the installed Player
 
 Close the game, then run `Update.cmd` from the installed Player folder. It shows the available release, download size and summary, then asks whether to download the full ZIP. The updater checks the ZIP and its distribution index before applying the release. You can also extract a newer release to a separate folder and run its `Setup.cmd` against your managed install.
@@ -18,7 +22,7 @@ Upgrades leave your saves, settings, mods, corrections and imported packages in 
 <summary>Advanced / CLI</summary>
 
 - The batch files use Windows PowerShell 5.1. Ordinary setup uses a folder you can write to without elevation.
-- Your original NTSC-U game media, or an existing qualified extracted version-5 `files` folder. Fresh setup takes four raw 2352-byte-sector BIN images, one per disc. It reads the images in place and creates a separate local extraction. Keep the original installation and discs outside the new install folder.
+- Your original NTSC-U game media, or an existing qualified extracted version-5 `files` folder. Fresh setup takes four raw 2352-byte-sector BIN images, one per disc. If a disc folder is refused, Setup says why: it holds `.iso` files, a `.bin` is not in the raw format, a file is another region's disc or another game, or a disc is missing (named as Disc 1 to Disc 4). It reads the images in place and creates a separate local extraction. Keep the original installation and discs outside the new install folder.
 - The official [Severed Chains 3.0.0 Windows x64 ZIP](https://github.com/Legend-of-Dragoon-Modding/Severed-Chains/releases/tag/release-3.0.0) supplies the required `gfx/intro.mp4` and `patches/replacements/chester.tim`. Unpack that ZIP in its own folder and give setup that folder as `-LocalSupport`, or select it when prompted. Setup verifies and copies both files by their expected relative paths. Keep the HD installation and any new native extraction outside the support folder.
 
 ## Setup options
@@ -62,7 +66,7 @@ Copy saves explicitly using `-Action ImportSave` or `-Action ExportSave`. For im
   -SaveDestination 'My Campaign/start.dsav'
 ```
 
-Use `Get-FileHash -Algorithm SHA256 -LiteralPath 'D:\Downloads\LOD-HD-Player-v0.1.8-beta-win64.zip'` and compare the result with the checksum in `LOD-HD-Player-v0.1.8-beta-SHA256SUMS.txt`.
+Use `Get-FileHash -Algorithm SHA256 -LiteralPath 'D:\Downloads\LOD-HD-Player-v0.1.9-beta-win64.zip'` and compare the result with the checksum in `LOD-HD-Player-v0.1.9-beta-SHA256SUMS.txt`.
 
 </details>
 

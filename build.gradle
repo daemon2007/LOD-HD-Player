@@ -1178,6 +1178,7 @@ tasks.register('releaseInfrastructureTest', Test) {
   include '**/ReleaseInfrastructureTest.class'
   include '**/RetailAudioTest.class'
   include '**/FruegelReleaseTest.class'
+  include '**/ReleaseGfxCoverageTest.class'
   include '**/FruegelModTest.class'
   include '**/SceneryLauncherTest.class'
   include '**/SceneryInspectTest.class'
@@ -1724,7 +1725,8 @@ def studioUnitClasses = ['QualityGateFailureInjectionTest', 'StudioDualQuaternio
                          'NpcLocomotionTest', 'NpcLocomotionControllerTest'].collect { "**/posestudio/${it}.class" } +
   ['**/combat/trellis/HdLightingTest.class', '**/submap/NpcLocomotionRigTest.class',
    '**/combat/hd/HdBattleRenderHooksTest.class', '**/renderer/HdRenderContextTest.class', '**/renderer/RenderEngineHooksTest.class',
-   '**/renderer/RenderHookWiringTest.class', '**/audio/opus/OpusTagsTest.class']
+   '**/renderer/RenderHookWiringTest.class', '**/renderer/LitShaderAlphaTest.class', '**/submap/PendingLoadTest.class', '**/submap/PlayerFacingOriginTest.class', '**/inventory/screens/OverflowListCursorTest.class', '**/types/NewRootStructTest.class', '**/audio/opus/OpusTagsTest.class',
+   '**/renderer/ResourceLifetimeTest.class', '**/saves/AtomicFileWriterTest.class', '**/textures/ImageLoadTest.class', '**/submap/SobjTexturesTest.class']
 def studioPackagedClasses = ['PackagedClosureGateTest', 'StudioPackagedAppGuiTest', 'M5F1PackagedStudioTest',
                             'WeightOptimizerV2PackagedTest', 'WeightOptimizerV3PackagedTest', 'TdB2PackagedUiTest'].collect { "**/posestudio/${it}.class" }
 

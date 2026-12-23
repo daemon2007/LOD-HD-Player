@@ -233,7 +233,8 @@ public class SMap extends EngineState<SMap> {
 
   public Submap submap;
 
-  private SubmapMediaState mediaLoadingStage_800c68e4;
+  // Loader threads move this on, the render loop polls it, so it must be volatile
+  private volatile SubmapMediaState mediaLoadingStage_800c68e4;
   private final SubmapCaches80 caches_800c68e8 = new SubmapCaches80();
 
   /**
@@ -272,11 +273,18 @@ public class SMap extends EngineState<SMap> {
   }
 
   private NewRootStruct newrootPtr_800cab04;
+  private final PendingLoad<NewRootStruct> newrootLoad = new PendingLoad<>("NEWROOT.RDT");
+  private final PendingLoad<SavepointAssets> savepointLoad = new PendingLoad<>("submap savepoint files");
+  private final PendingLoad<Boolean> environmentLoad = new PendingLoad<>("submap environment");
+
+  /** Everything parsed from \SUBMAP\savepoint, published to the fields only once all of it parsed */
+  private record SavepointAssets(AnmFile anm1, AnmFile anm2, CContainer tmd, TmdAnimationFile animation, CContainer dustTmd, TmdAnimationFile dustAnimation) { }
 
   private final MapTransitionData4c mapTransitionData_800cab24 = new MapTransitionData4c();
   private int mapTransitionTicks_800cab28;
 
-  public SubmapState smapLoadingStage_800cb430 = SubmapState.INIT_0;
+  // Loader threads move this on (and publish what they loaded before doing so), the render loop polls it, so it must be volatile
+  public volatile SubmapState smapLoadingStage_800cb430 = SubmapState.INIT_0;
   public Runnable menuTransition;
 
   private boolean returnedToSameSubmapAfterBattle_800cb448;
@@ -739,6 +747,24 @@ public class SMap extends EngineState<SMap> {
     }
 
     return this.getRunInput(this.inputHeld);
+  }
+
+  private final PlayerFacingOrigin playerFacingOrigin = new PlayerFacingOrigin();
+
+  /** upstream issue 2895: only the player has pending smoothing, and a scripted turn of the player cancels it and the movement origin */
+  private void cancelPlayerSmoothing() {
+    this.collisionGeometry_800cbe08.playerRotationWasUpdated_800d1a8c = 0;
+    this.playerFacingOrigin.scriptedTurn();
+  }
+
+  private boolean isPlayer(final SubmapObject210 sobj) {
+    return this.sobjs_800c6880[0] != null && sobj == this.sobjs_800c6880[0].innerStruct_00;
+  }
+
+  @Override
+  public float getAnalogueMagnitude() {
+    this.playerFacingOrigin.analogMagnitudeRead();
+    return super.getAnalogueMagnitude();
   }
 
   @Override
@@ -1804,6 +1830,11 @@ public class SMap extends EngineState<SMap> {
     final SubmapObject210 sobj = SCRIPTS.getObject(script.params_20[0].get(), SubmapObject210.class);
     final Model124 model = sobj.model_00;
 
+    // A scripted turn of the player always wins over movement smoothing, even when the yaw already matches
+    if(this.isPlayer(sobj)) {
+      this.cancelPlayerSmoothing();
+    }
+
     if(!flEq(model.coord2_14.transforms.rotate.x, x)) {
       sobj.finishInterpolatedRotationX();
 
@@ -2378,6 +2409,11 @@ public class SMap extends EngineState<SMap> {
   @Method(0x800e0018L)
   private FlowControl scriptFacePoint(final RunningScript<SubmapObject210> script) {
     final SubmapObject210 sobj = SCRIPTS.getObject(script.params_20[0].get(), SubmapObject210.class);
+
+    if(this.isPlayer(sobj)) {
+      this.playerFacingOrigin.playerFaced();
+    }
+
     final Model124 model = sobj.model_00;
 
     final float deltaX = script.params_20[1].getFloat() - model.coord2_14.coord.transfer.x;
@@ -2574,6 +2610,11 @@ public class SMap extends EngineState<SMap> {
   @Method(0x800e04b4L)
   private FlowControl scriptFaceCamera(final RunningScript<?> script) {
     final SubmapObject210 sobj = SCRIPTS.getObject(script.params_20[0].get(), SubmapObject210.class);
+
+    if(this.isPlayer(sobj)) {
+      this.cancelPlayerSmoothing();
+    }
+
     sobj.model_00.coord2_14.transforms.rotate.y = MathHelper.positiveAtan2(this.cameraPos_800c6aa0.z, this.cameraPos_800c6aa0.x);
     sobj.rotationFrames_188 = 0;
     return FlowControl.CONTINUE;
@@ -2996,7 +3037,7 @@ public class SMap extends EngineState<SMap> {
         }
       }
 
-      if(sobj.sobjIndex_12e == 0 && this.collisionGeometry_800cbe08.playerRotationWasUpdated_800d1a8c > 0) {
+      if(sobj.sobjIndex_12e == 0 && this.collisionGeometry_800cbe08.playerRotationWasUpdated_800d1a8c > 0 && this.playerFacingOrigin.facingFromMovement()) {
         model.coord2_14.transforms.rotate.y = this.smoothPlayerRotation();
       }
 
@@ -3415,6 +3456,10 @@ public class SMap extends EngineState<SMap> {
   @Method(0x800e2220L)
   private void unloadSmap() {
     LOGGER.info("Unloading submap");
+
+    // SMap is reused across map changes, so nothing from the old map's player turning may carry over
+    this.playerFacingOrigin.reset();
+    this.collisionGeometry_800cbe08.playerRotationWasUpdated_800d1a8c = 0;
 
     this.collisionGeometry_800cbe08.unloadCollision();
     this.clearLatches();
@@ -4081,11 +4126,15 @@ public class SMap extends EngineState<SMap> {
   public void tick() {
     super.tick();
 
+    this.playerFacingOrigin.renderTick();
+
     //LAB_800e5a30
     //LAB_800e5a34
     //LAB_800e5ac4
     switch(this.smapLoadingStage_800cb430) {
       case INIT_0 -> {
+        // FMV transitions schedule unload separately in postScriptTick.
+        this.playerFacingOrigin.reset();
         vsyncMode_8007a3b8 = 1;
         SCRIPTS.setFramesPerTick(2);
 
@@ -4100,20 +4149,33 @@ public class SMap extends EngineState<SMap> {
       }
 
       case LOAD_NEWROOT_1 -> {
-        loadFile("\\SUBMAP\\NEWROOT.RDT").thenAccept(data -> this.newrootPtr_800cab04 = new NewRootStruct(data));
-        loadDir("\\SUBMAP\\savepoint").thenAccept(files -> {
-          this.savepointAnm1 = new AnmFile(files.get(0));
-          this.savepointAnm2 = new AnmFile(files.get(1));
-          this.savepointTmd = new CContainer("Savepoint", files.get(2));
-          this.savepointAnimation = new TmdAnimationFile(files.get(3));
-          this.attachedSobjEffect.dustTmd = new CContainer("Dust", files.get(4));
-          this.attachedSobjEffect.dustAnimation = new TmdAnimationFile(files.get(5));
-        });
+        // Loader turns a read failure into null data, so the parse is tracked as its own future to report it
+        this.newrootPtr_800cab04 = null;
+        this.newrootLoad.start(loadFile("\\SUBMAP\\NEWROOT.RDT").thenApply(NewRootStruct::new));
+        this.savepointLoad.start(loadDir("\\SUBMAP\\savepoint").thenApply(files -> new SavepointAssets(
+          new AnmFile(files.get(0)),
+          new AnmFile(files.get(1)),
+          new CContainer("Savepoint", files.get(2)),
+          new TmdAnimationFile(files.get(3)),
+          new CContainer("Dust", files.get(4)),
+          new TmdAnimationFile(files.get(5))
+        )));
         this.smapLoadingStage_800cb430 = SubmapState.WAIT_FOR_NEWROOT_2;
       }
 
       case WAIT_FOR_NEWROOT_2 -> {
-        if(Loader.getLoadingFileCount() == 0) {
+        // Both polls report a failed load. Results are published only when everything has parsed.
+        final NewRootStruct newroot = this.newrootLoad.poll();
+        final SavepointAssets savepoint = this.savepointLoad.poll();
+
+        if(newroot != null && savepoint != null && Loader.getLoadingFileCount() == 0) {
+          this.newrootPtr_800cab04 = newroot;
+          this.savepointAnm1 = savepoint.anm1();
+          this.savepointAnm2 = savepoint.anm2();
+          this.savepointTmd = savepoint.tmd();
+          this.savepointAnimation = savepoint.animation();
+          this.attachedSobjEffect.dustTmd = savepoint.dustTmd();
+          this.attachedSobjEffect.dustAnimation = savepoint.dustAnimation();
           this.smapLoadingStage_800cb430 = SubmapState.LOAD_ENVIRONMENT_3;
         }
       }
@@ -4126,7 +4188,14 @@ public class SMap extends EngineState<SMap> {
         this.submap = new RetailSubmap(this, submapCut_80052c30, this.newrootPtr_800cab04, this.screenOffset_800cb568, this.collisionGeometry_800cbe08);
 
         this.smapLoadingStage_800cb430 = SubmapState.WAIT_FOR_ENVIRONMENT;
-        this.submap.loadEnv().thenAccept(v -> this.smapLoadingStage_800cb430 = SubmapState.START_LOADING_MEDIA_10);
+        this.environmentLoad.start(this.submap.loadEnv().thenApply(v -> Boolean.TRUE));
+      }
+
+      case WAIT_FOR_ENVIRONMENT -> {
+        // A failed environment load is reported here instead of leaving the loading screen up forever
+        if(this.environmentLoad.poll() != null) {
+          this.smapLoadingStage_800cb430 = SubmapState.START_LOADING_MEDIA_10;
+        }
       }
 
       case CHANGE_SUBMAP_4 -> {
@@ -4135,9 +4204,9 @@ public class SMap extends EngineState<SMap> {
       }
 
       case START_LOADING_MEDIA_10 -> {
+        this.submap.prepareEnv();
         worldToScreenMatrix_800c3548.transpose(this.screenToWorldMatrix_800cbd40);
 
-        this.submap.prepareEnv();
         this.restoreSubmapAfterBattleOrSetPositionToCollisionPrimitive(submapScene_80052c34);
         this.initCamera(submapScene_80052c34);
         this.clearSubmapFlags();
@@ -4693,6 +4762,8 @@ public class SMap extends EngineState<SMap> {
   private void initCamera(final int cameraCollisionPrimitiveIndex) {
     this.screenOffsetLatch_800cbd38 = this.addLatch();
     this.geomOffsetLatch_800cbd3c = this.addLatch();
+
+    GTE.setTransforms(worldToScreenMatrix_800c3548);
 
     final Vector3f pos = new Vector3f();
     this.collisionGeometry_800cbe08.getMiddleOfCollisionPrimitive(cameraCollisionPrimitiveIndex, pos);
