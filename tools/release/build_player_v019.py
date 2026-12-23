@@ -11,6 +11,7 @@ release commit. Do not publish a package built with the placeholder.
 """
 import argparse
 import json
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -24,8 +25,55 @@ BASE_SHA = '3e7325ae4a7d9e33348c3888e6eef8d2f51d7ebdc7baa230e4b9b1dfd8f5bfc0'
 BASE_RELEASE = 'sc-hd-player-v0.1.8-beta'
 VERSION = '0.1.99-beta'  # placeholder: unpublished local test label
 SUMMARY = 'Unpublished local test build: upstream bug fixes, texture-leak and safe-save fixes, and three HD farmers.'
+# Tracked runtime files under these folders are shipped as state files. A catalog pin that differs from the base ZIP (a changed
+# file) or a pinned file the base never had (an added one) is taken from the built commit, in the line-ending form the pin
+# names. After the package is assembled every tracked file is checked again, and the build stops on any gap.
+STATE_PREFIXES = ('gfx/', 'lang/', 'patches/')
 LAUNCHERS = ('Launch-HDRelease.ps1', 'HD Backgrounds.cmd', 'Scenery-Configuration.ps1',
              'scenery-seed.json', 'Scenery-Configurator.ps1')
+
+
+def tracked(commit, prefixes):
+    out = subprocess.run(['git', '-C', str(TOOL.parents[1]), 'ls-tree', '-r', '--name-only', commit, *prefixes], check=True,
+                         capture_output=True, text=True).stdout
+    return [line for line in out.split('\n') if line]
+
+
+def blobs(commit, paths):
+    """Contents of the given files at the commit, read with one git process."""
+    process = subprocess.Popen(['git', '-C', str(TOOL.parents[1]), 'cat-file', '--batch'], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    found = {}
+    for path in paths:
+        process.stdin.write(f'{commit}:{path}\n'.encode('utf-8'))
+        process.stdin.flush()
+        header = process.stdout.readline().split()
+        require(len(header) == 3 and header[1] == b'blob', f'Not a file in the built commit: {path}')
+        found[path] = process.stdout.read(int(header[2]))
+        process.stdout.read(1)
+    process.stdin.close()
+    process.wait()
+    return found
+
+
+def line_forms(data):
+    plain = data.replace(b'\r\n', b'\n')
+    return data, plain, plain.replace(b'\n', b'\r\n')
+
+
+def check_state_files(commit, catalog, rows, content):
+    """Stops when a tracked runtime file is unpinned, missing from the package, or differs from the built commit."""
+    paths = tracked(commit, STATE_PREFIXES)
+    committed = blobs(commit, paths)
+    for path in paths:
+        require(path in catalog['state_files'], f'Tracked runtime file is not in the release catalog: {path}')
+        row = rows.get('state/' + path)
+        require(row is not None, f'Tracked runtime file is missing from the package: {path}')
+        require(row['sha256'] == catalog['state_files'][path], f'Package copy differs from the catalog pin: {path}')
+        if row['kind'] != 'object':
+            continue  # supplied at install time (gfx/intro.mp4); the pin is checked at launch
+        require(content(row['sha256']).replace(b'\r\n', b'\n') == committed[path].replace(b'\r\n', b'\n'),
+                f'Package copy differs from the built commit: {path}')
+    print(f'STATE_FILES_CHECKED={len(paths)}')
 
 
 def build(jdk, base_path, output, npc_packages=None):
@@ -58,6 +106,12 @@ def build(jdk, base_path, output, npc_packages=None):
                     data = (npc_packages / path.removeprefix(npc)).read_bytes()
                     require(sha(data) == digest, f'NPC package differs from the catalog: {path}')
                     add(prefix + path, data)
+                if prefix == 'state/' and path.startswith(STATE_PREFIXES) and rows.get(prefix + path, {}).get('sha256') != digest:
+                    committed = blobs(commit, [path])[path]
+                    data = next((form for form in line_forms(committed) if sha(form) == digest), None)
+                    require(data is not None, f'The built commit does not match the catalog pin: {path}')
+                    add(prefix + path, data)
+                    print(f'STATE_FILE_UPDATED={path}')
                 require(rows[prefix + path]['sha256'] == digest, f'Catalog file differs from the base: {path}')
 
         lock = json.loads(base.read(release.object_name(rows['runtime/runtime-lock.json']['sha256'])))
@@ -74,6 +128,7 @@ def build(jdk, base_path, output, npc_packages=None):
         # write_release adds this release's copies of these.
         for front in (*release.installed_front(), 'runtime/commands/backgrounds.cmd.txt'):
             del rows[front]
+        check_state_files(commit, catalog, rows, lambda digest: sources[digest] if digest in sources else base.read(release.object_name(digest)))
         index.update(built_commit=commit, runtime_lock_sha256=rows['runtime/runtime-lock.json']['sha256'],
                      catalog_sha256=sha(CATALOG), files=list(rows.values()))
         return release.write_release(output, index, sources, base, VERSION, SUMMARY)
