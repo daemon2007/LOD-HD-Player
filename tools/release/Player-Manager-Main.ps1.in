@@ -54,6 +54,9 @@ try {
   }
   $media = Get-Ordinary $PSScriptRoot
   $root = Get-Ordinary $InstallRoot -MayBeMissing
+  # Names built from the root (set-aside folder, extraction folder) must not start from a trailing separator.
+  $root = $root.TrimEnd([char[]]@([char]92,[char]47))
+  if ($root.Length -eq 2) { $root += [char]92 }
   $control = Get-Member $root '.hd-control'
   $activePath = Get-Member $control 'active.json'
   $journalPath = Get-Member $control 'pending.json'

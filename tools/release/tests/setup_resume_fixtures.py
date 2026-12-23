@@ -60,6 +60,7 @@ def discs(output):
     for number, volume in enumerate(VOLUMES, 1):
         put('good', f'Legend of Dragoon (Disc {number}).bin', image(volume))
         put('iso', f'disc{number}.iso', image(volume, 'cooked'))
+        put('rawiso', f'disc{number}.iso', image(volume))
         put('cooked', f'disc{number}.bin', image(volume, 'cooked'))
         put('euro', f'disc{number}.bin', image(f'SCES0304{number}'))
         put('dup', f'disc{number}.bin', image(volume))

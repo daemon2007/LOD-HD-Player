@@ -332,6 +332,12 @@ function Get-DiscRegion([string]$Volume) {
 
 # One plain sentence about why a file is not one of the four accepted discs, or nothing when the file shows no reason.
 function Get-DiscProblem([string]$Label, [string]$Path) {
+  # Explaining a refusal must never turn it into a different error.
+  try { return (Get-DiscProblemText $Label $Path) }
+  catch { return "$Label could not be read to explain why it was refused ($($_.Exception.Message.TrimEnd('.')))." }
+}
+
+function Get-DiscProblemText([string]$Label, [string]$Path) {
   $info = Get-DiscImageInfo $Path
   if (!$info) { return }
   if ($info.System -cne 'PLAYSTATION') { return "$Label is a disc image, but not a PlayStation disc." }
@@ -342,6 +348,9 @@ function Get-DiscProblem([string]$Label, [string]$Path) {
   }
   if ($info.Layout -cne 'Raw') {
     return "$Label is not in the raw format Setup needs (2352 bytes per sector). It holds $($info.Sector)-byte sectors, like an .iso. Dump the disc again as BIN/CUE.$which"
+  }
+  if ($volume -cin $discVolumes) {
+    return "$Label is $($discLabels[$volume]) ($volume) in the raw format, but Setup reads only files whose names end in .bin, so it does not use this file. Select the disc as a .bin file."
   }
   $region = Get-DiscRegion $volume
   if ($region -and $region -cne 'North American (NTSC-U)') {
@@ -376,11 +385,11 @@ function Find-DiscImages([string]$Folder) {
     $lines.Add("Missing NTSC-U disc images: $(@($missing | ForEach-Object { "$($discLabels[$_]) ($_)" }) -join ', ').")
     $lines.Add("Setup needs all four original discs as .bin files in this one folder: $folderPath")
     if (!$bins) { $lines.Add('The folder contains no .bin files.') }
-    $isos = @(Get-ChildItem -LiteralPath $folderPath -File -Filter '*.iso')
+    $isos = @(try { Get-ChildItem -LiteralPath $folderPath -File -Filter '*.iso' -ErrorAction Stop } catch { $lines.Add("  - The folder could not be searched for .iso files ($($_.Exception.Message.TrimEnd('.'))).") })
     if ($isos.Count) {
       $lines.Add('The folder contains .iso files. Setup cannot use .iso files: it needs the original .bin files (raw 2352-byte sectors, one per disc, usually with .cue files).')
       foreach ($iso in $isos) {
-        $why = Get-DiscProblem $iso.Name (Get-Ordinary $iso.FullName)
+        $why = Get-DiscProblem $iso.Name $iso.FullName
         $lines.Add("  - $(if ($why) { $why } else { "$($iso.Name) is not a disc image Setup can read." })")
       }
     }
@@ -389,7 +398,7 @@ function Find-DiscImages([string]$Folder) {
       $lines.Add("  - Not recognized as disc data: $(@($unrecognized | Select-Object -First 8) -join ', '). Extra audio tracks of a disc are normal and ignored.")
     }
     if (!$bins) {
-      $nested = @(Get-ChildItem -LiteralPath $folderPath -Directory | Where-Object { @(Get-ChildItem -LiteralPath $_.FullName -File -Filter '*.bin').Count })
+      $nested = @(try { Get-ChildItem -LiteralPath $folderPath -Directory -ErrorAction Stop | Where-Object { @(Get-ChildItem -LiteralPath $_.FullName -File -Filter '*.bin' -ErrorAction SilentlyContinue).Count } } catch { })
       if ($nested.Count) { $lines.Add("There are .bin files in a subfolder ($($nested[0].Name)). Setup only looks in the folder you select, not in subfolders. Select the subfolder instead.") }
     }
     throw ($lines -join "`n")
@@ -399,9 +408,13 @@ function Find-DiscImages([string]$Folder) {
 
 # The default extraction folder, or the first unused variant when an earlier attempt left one behind.
 function Get-DefaultExtractionFolder([string]$Root) {
+  $Root = $Root.TrimEnd([char[]]@([char]92,[char]47))
   $first = "$Root Retail Data"
   $target = $first
   for ($number = 2; ([IO.Directory]::Exists($target) -or [IO.File]::Exists($target)) -and $number -lt 1000; $number++) { $target = "$first $number" }
+  if ([IO.Directory]::Exists($target) -or [IO.File]::Exists($target)) {
+    throw "No free name is left for the extraction folder next to $first. Remove or rename some of the numbered ""Retail Data"" folders, or choose a folder yourself (-NativeDestination)."
+  }
   if ($target -cne $first) {
     Write-Host "A folder named '$first' already exists (for example from an earlier attempt). Setup does not reuse, change or delete it."
     Write-Host "The game files will be extracted to a new folder instead: $target"

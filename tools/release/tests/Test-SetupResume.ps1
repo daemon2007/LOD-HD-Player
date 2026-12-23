@@ -316,6 +316,51 @@ Case 'Failure after the discs were accepted does not blame the discs' {
   Check ($log -notmatch 'Portable launcher exited 2\.\s*$') 'Still ends with the bare launcher message'
 }
 
+Case 'Recheck 1: a raw image of a correct disc named .iso is named, and still not accepted' {
+  $root = Join-Path $lad 'Raw iso'
+  $log = Setup 'discs-rawiso' $media17 $root (FromDiscs 'rawiso') 2
+  Check ($log.Contains('Disc 1 (SCUS94491)') -and $log.Contains('only files whose names end in .bin') -and $log.Contains('disc1.iso')) "Raw .iso not explained. $log"
+  Check ($log -notmatch 'not one of the four') "Raw .iso called another game. $log"
+  Check ($log.Contains('Missing NTSC-U disc images') -and !(Test-Path -LiteralPath $root)) 'The .iso was accepted or the install started'
+}
+
+Case 'Recheck 2: explaining a refused disc never throws' {
+  $folder = Join-Path $discs 'locked'
+  [void][IO.Directory]::CreateDirectory($folder)
+  foreach ($n in 1..4) { Copy-Item -LiteralPath (Join-Path $discs "iso/disc$n.iso") -Destination $folder }
+  $held = [IO.File]::Open((Join-Path $folder 'disc1.iso'),[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::None)
+  try { $log = Setup 'discs-locked' $media17 (Join-Path $lad 'Locked discs') @('-DiscFolder',$folder) 2 } finally { $held.Dispose() }
+  Check ($log.Contains('Missing NTSC-U disc images') -and $log.Contains('disc1.iso') -and $log -match 'could not be read') "Locked file broke the explanation. $log"
+  Check ($log.Contains('disc2.iso is not in the raw format')) "Other files lost their explanation. $log"
+}
+
+Case 'Recheck 3: trailing slash or backslash on the install folder' {
+  $root = Join-Path $lad 'Slash'
+  Leave-Unfinished 'slash-make' $null $root $true
+  $before = @(Snapshot $root)
+  $log = Setup 'slash-new' $media17 ($root.Replace('\','/') + '/') $files
+  $aside = @(Asides $root)
+  Check ($aside.Count -eq 1 -and !(Compare-Object $before @(Snapshot $aside[0].FullName))) "Set-aside name was built from the untrimmed path. $log"
+  Check ((Installed $root) -ceq 'sc-hd-player-v0.1.7-beta') 'Not activated'
+  $second = Join-Path $lad 'Slash Discs'
+  $command = "& '$(Join-Path $media17 'Release-Manager.ps1')' -Action Setup -InstallRoot '$second\' -JavaHome '$java' -LocalSupport '$support' -DiscFolder '$(Join-Path $discs 'good')'"
+  $null = Invoke-Case 'slash-discs' $winps @('-NoProfile','-ExecutionPolicy','Bypass','-Command',$command)
+  $receipt = Read-Text $second '.hd-control/active.json' | ConvertFrom-Json
+  Check ($receipt.native -ceq (Join-Path "$second Retail Data" 'files')) "Extraction folder name came from the untrimmed path: $($receipt.native)"
+}
+
+Case 'Recheck 5: interrupted after the saves answer, the rerun copies without asking again' {
+  $root = Join-Path $lad 'Interrupted'
+  Leave-Unfinished 'interrupted-make' $null $root $true
+  Put $root 'state/saves/Slot 1/a.dsav' 'my progress'
+  $env:SRF_FAIL_EXTRACT = '1'
+  try { $null = Setup 'interrupted-first' $media17 $root (FromDiscs 'good') 2 'Y' } finally { Remove-Item Env:\SRF_FAIL_EXTRACT -ErrorAction SilentlyContinue }
+  Check (!(Test-Path -LiteralPath (Join-Path $root 'state/saves'))) 'Saves were copied before the install finished'
+  $log = Setup 'interrupted-second' $media17 $root (FromDiscs 'good')
+  Check (@(Asides $root).Count -eq 1) 'The rerun set another folder aside'
+  Check ((Read-Text $root 'state/saves/Slot 1/a.dsav') -ceq 'my progress') "Saves were not copied on the rerun. $log"
+  Check ($log -notmatch 'Copy the save files') "The player was asked about saves twice. $log"
+}
 $summary = "SETUP_RESUME=$script:passed passed, $($script:failed.Count) failed, 0 skipped"
 if ($script:failed.Count) { $summary += " (failed: $($script:failed -join '; '))" }
 Write-Host $summary
