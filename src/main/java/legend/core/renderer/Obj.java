@@ -65,8 +65,9 @@ public abstract class Obj {
           }
         }
 
+        // Only mark it: it stays in the list so that the render thread's next delete pass
+        // actually frees the GPU memory (removing it here lost it forever).
         obj.delete();
-        objList.remove(i);
       }
     }
   }

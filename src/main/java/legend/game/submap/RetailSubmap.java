@@ -779,10 +779,13 @@ public class RetailSubmap extends Submap {
   @Override
   public void prepareSobjModel(final SubmapObject210 sobj) {
     if(this.sobjTextureOverrides.containsKey(sobj.sobjIndex_12e)) {
-      sobj.texture = Texture.create("Sobj " + sobj.sobjIndex_12e + " texture override", this.sobjTextureOverrides.get(sobj.sobjIndex_12e));
+      // The character changed model; the previous override is freed after the new one exists
+      sobj.texture = SobjTextures.replace(sobj.texture, () -> Texture.create("Sobj " + sobj.sobjIndex_12e + " texture override", this.sobjTextureOverrides.get(sobj.sobjIndex_12e)));
       final Tim oldTexture = this.pxls.get(sobj.sobjIndex_12e);
       TmdObjLoader.fromModel("SobjModel (index " + sobj.sobjIndex_12e + ')', sobj.model_00, oldTexture.getImageRect().w * oldTexture.getBpp().widthDivisor, oldTexture.getImageRect().h);
     } else {
+      // The new model has no override: an earlier one must not stay attached to it
+      sobj.texture = SobjTextures.replace(sobj.texture, null);
       TmdObjLoader.fromModel("SobjModel (index " + sobj.sobjIndex_12e + ')', sobj.model_00);
     }
   }
