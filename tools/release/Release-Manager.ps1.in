@@ -23,6 +23,7 @@ $indexPin = '@INDEX_SHA256@'
 $releaseId = 'sc-hd-player-v0.1.1-beta'
 $front = @('distribution-index.json','Release-Manager.ps1','README.md','Setup.cmd','Play HD.cmd','Play Native.cmd','Repair or Verify.cmd','Uninstall.cmd')
 $discVolumes = @('SCUS94491','SCUS94584','SCUS94585','SCUS94586')
+$discLabels = @{ SCUS94491='Disc 1'; SCUS94584='Disc 2'; SCUS94585='Disc 3'; SCUS94586='Disc 4' }
 
 function Assert-Relative([string]$Name) {
   if (!$Name -or $Name -match '[\\:\x00-\x1f<>"?*|]' -or $Name -cne $Name.Normalize()) { throw "Unsafe member: $Name" }
@@ -298,20 +299,115 @@ function Read-DiscVolume([string]$Path) {
   } finally { $stream.Dispose() }
 }
 
+# What a disc image file itself shows, used only to explain a refusal. Read-DiscVolume alone decides what Setup accepts.
+function Get-DiscImageInfo([string]$Path) {
+  $stream = [IO.File]::OpenRead($Path)
+  try {
+    foreach ($layout in @(@('Raw',2352,24), @('Cooked',2048,0), @('Sector2336',2336,8), @('Mode1',2352,16))) {
+      $stream.Position = 16 * $layout[1] + $layout[2]
+      $header = [byte[]]::new(72)
+      $offset = 0
+      while ($offset -lt $header.Length) {
+        $count = $stream.Read($header, $offset, $header.Length - $offset)
+        if ($count -eq 0) { break }
+        $offset += $count
+      }
+      if ($offset -eq $header.Length -and $header[0] -eq 1 -and $header[6] -eq 1 -and [Text.Encoding]::ASCII.GetString($header,1,5) -ceq 'CD001') {
+        return @{ Layout=$layout[0]; Sector=$layout[1]
+                  System=[Text.Encoding]::ASCII.GetString($header,8,32).Trim(); Volume=[Text.Encoding]::ASCII.GetString($header,40,32).Trim() }
+      }
+    }
+  } finally { $stream.Dispose() }
+}
+
+function Get-DiscRegion([string]$Volume) {
+  switch -regex ($Volume.ToUpperInvariant()) {
+    '^S[CL]US' { return 'North American (NTSC-U)' }
+    '^S[CL]E[SD]' { return 'European (PAL)' }
+    '^(S[CL]P[SM]|SIPS|PAPX)' { return 'Japanese (NTSC-J)' }
+    '^S[CL]AJ' { return 'Asian' }
+    '^S[CL]KA' { return 'Korean' }
+  }
+}
+
+# One plain sentence about why a file is not one of the four accepted discs, or nothing when the file shows no reason.
+function Get-DiscProblem([string]$Label, [string]$Path) {
+  $info = Get-DiscImageInfo $Path
+  if (!$info) { return }
+  if ($info.System -cne 'PLAYSTATION') { return "$Label is a disc image, but not a PlayStation disc." }
+  $volume = $info.Volume
+  $which = if ($discLabels.ContainsKey($volume)) { " It is $($discLabels[$volume]) ($volume) of this game." } else { '' }
+  if ($info.Layout -ceq 'Mode1') {
+    return "$Label is a raw 2352-byte image, but not in the PlayStation Mode 2 layout Setup reads. Dump the disc again as BIN/CUE.$which"
+  }
+  if ($info.Layout -cne 'Raw') {
+    return "$Label is not in the raw format Setup needs (2352 bytes per sector). It holds $($info.Sector)-byte sectors, like an .iso. Dump the disc again as BIN/CUE.$which"
+  }
+  $region = Get-DiscRegion $volume
+  if ($region -and $region -cne 'North American (NTSC-U)') {
+    return "$Label is a $region PlayStation disc (volume $volume). Setup needs the North American (NTSC-U) discs, so this is another region's release or another game."
+  }
+  if ($region) { return "$Label is a North American PlayStation disc (volume $volume), but not one of the four Legend of Dragoon discs." }
+  return "$Label is a PlayStation disc (volume $volume) that is not one of the four Legend of Dragoon NTSC-U discs."
+}
+
 function Find-DiscImages([string]$Folder) {
   $folderPath = Get-Ordinary $Folder
   if (![IO.Directory]::Exists($folderPath)) { throw 'Select a folder containing your original BIN disc images.' }
   $found = @{}
+  $problems = [Collections.Generic.List[string]]::new()
+  $unrecognized = [Collections.Generic.List[string]]::new()
+  $bins = 0
   foreach ($file in Get-ChildItem -LiteralPath $folderPath -File -Filter '*.bin') {
     $path = Get-Ordinary $file.FullName
+    $bins++
     $volume = Read-DiscVolume $path
-    if ($volume -cnotin $discVolumes) { continue }
+    if ($volume -cnotin $discVolumes) {
+      $why = Get-DiscProblem $file.Name $path
+      if ($why) { $problems.Add($why) } else { $unrecognized.Add($file.Name) }
+      continue
+    }
     if ($found.ContainsKey($volume)) { throw "More than one BIN represents $volume. Choose a folder with one copy per disc." }
     $found.Add($volume, $path)
   }
   $missing = @($discVolumes | Where-Object { !$found.ContainsKey($_) })
-  if ($missing.Count) { throw "Missing NTSC-U disc images: $($missing -join ', '). Select a folder containing all four original BINs." }
+  if ($missing.Count) {
+    $lines = [Collections.Generic.List[string]]::new()
+    $lines.Add("Missing NTSC-U disc images: $(@($missing | ForEach-Object { "$($discLabels[$_]) ($_)" }) -join ', ').")
+    $lines.Add("Setup needs all four original discs as .bin files in this one folder: $folderPath")
+    if (!$bins) { $lines.Add('The folder contains no .bin files.') }
+    $isos = @(Get-ChildItem -LiteralPath $folderPath -File -Filter '*.iso')
+    if ($isos.Count) {
+      $lines.Add('The folder contains .iso files. Setup cannot use .iso files: it needs the original .bin files (raw 2352-byte sectors, one per disc, usually with .cue files).')
+      foreach ($iso in $isos) {
+        $why = Get-DiscProblem $iso.Name (Get-Ordinary $iso.FullName)
+        $lines.Add("  - $(if ($why) { $why } else { "$($iso.Name) is not a disc image Setup can read." })")
+      }
+    }
+    foreach ($why in $problems) { $lines.Add("  - $why") }
+    if ($unrecognized.Count) {
+      $lines.Add("  - Not recognized as disc data: $(@($unrecognized | Select-Object -First 8) -join ', '). Extra audio tracks of a disc are normal and ignored.")
+    }
+    if (!$bins) {
+      $nested = @(Get-ChildItem -LiteralPath $folderPath -Directory | Where-Object { @(Get-ChildItem -LiteralPath $_.FullName -File -Filter '*.bin').Count })
+      if ($nested.Count) { $lines.Add("There are .bin files in a subfolder ($($nested[0].Name)). Setup only looks in the folder you select, not in subfolders. Select the subfolder instead.") }
+    }
+    throw ($lines -join "`n")
+  }
   foreach ($volume in $discVolumes) { $found[$volume] }
+}
+
+# The default extraction folder, or the first unused variant when an earlier attempt left one behind.
+function Get-DefaultExtractionFolder([string]$Root) {
+  $first = "$Root Retail Data"
+  $target = $first
+  for ($number = 2; ([IO.Directory]::Exists($target) -or [IO.File]::Exists($target)) -and $number -lt 1000; $number++) { $target = "$first $number" }
+  if ($target -cne $first) {
+    Write-Host "A folder named '$first' already exists (for example from an earlier attempt). Setup does not reuse, change or delete it."
+    Write-Host "The game files will be extracted to a new folder instead: $target"
+    Write-Host "(If that earlier extraction finished, you can instead run Setup with -RetailFiles '$(Join-Path $first 'files')'; Setup checks such a folder before using it.)"
+  }
+  return $target
 }
 
 function Read-RequiredPath([string]$Prompt) {
@@ -321,9 +417,12 @@ function Read-RequiredPath([string]$Prompt) {
 }
 
 function Get-DiscSelection([string[]]$Images, [string]$Destination, [string]$Root, [string[]]$ExternalRoots) {
-  if ($Images.Count -ne 4 -or !$Destination) { throw 'Fresh setup requires four original NTSC-U BIN images and a new NativeDestination.' }
+  if ($Images.Count -ne 4) { throw "Setup needs exactly four disc images, one for each disc, but $($Images.Count) were given." }
+  if (!$Destination) { throw 'Choose a new folder for the extracted game files (NativeDestination).' }
   $target = Get-Ordinary $Destination -MayBeMissing
-  if ([IO.Directory]::Exists($target) -or [IO.File]::Exists($target)) { throw "Fresh native destination must be new: $target" }
+  if ([IO.Directory]::Exists($target) -or [IO.File]::Exists($target)) {
+    throw "The folder for the extracted game files already exists: $target`nSetup never writes into, reuses or deletes an existing folder. Choose a new folder name for the game files (-NativeDestination), or move that folder aside yourself."
+  }
   foreach ($external in $ExternalRoots) { if ($external) { Assert-Separate $target $external } }
   $volumes = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
   $paths = foreach ($image in $Images) {
@@ -332,8 +431,13 @@ function Get-DiscSelection([string[]]$Images, [string]$Destination, [string]$Roo
     Assert-Separate $Root $discRoot
     Assert-Separate $target $discRoot
     $volume = Read-DiscVolume $path
-    if ($volume -cnotin $discVolumes -or !$volumes.Add($volume)) {
-      throw "Expected four different NTSC-U discs in raw 2352-byte sector format: $path"
+    if ($volume -cnotin $discVolumes) {
+      $why = Get-DiscProblem $path $path
+      if (!$why) { $why = "$path is not a PlayStation disc image." }
+      throw "$why`nSetup needs the four original NTSC-U Legend of Dragoon discs as raw BIN images (2352 bytes per sector), one image for each disc."
+    }
+    if (!$volumes.Add($volume)) {
+      throw "Two of the selected images are the same disc ($($discLabels[$volume]), $volume): $path`nSelect one image for each of the four discs."
     }
     $path
   }
@@ -357,7 +461,15 @@ function Invoke-Fresh($Index, [string]$Root, [string]$Jdk, $Selection) {
     [IO.File]::Copy($inputPath,$copy,$false)
   }
   Write-Host "Fresh retail extraction in $scratch"
-  Invoke-Release $Index $Root $Jdk @{ExtractionRoot=$scratch; DiscImages=$Selection.Paths} | Out-Host
+  try {
+    Invoke-Release $Index $Root $Jdk @{ExtractionRoot=$scratch; DiscImages=$Selection.Paths} | Out-Host
+  } catch {
+    # The discs already passed Setup's own checks, so do not leave the player thinking they were rejected.
+    throw ("The four discs were accepted, but Setup could not finish extracting and checking the game files ($($_.Exception.Message.TrimEnd('.'))).`n" +
+      "The reason is in the lines above. This message alone does not show a problem with your discs, which passed Setup's format check.`n" +
+      "The partial extraction stays in $scratch (it holds debug.log); delete that folder when you no longer need it.`n" +
+      'Run Setup again to retry in a new extraction folder. If it fails the same way, report the lines above and debug.log.')
+  }
   [IO.Directory]::Move($scratch,$target)
   return (Join-Path $target 'files')
 }
@@ -466,7 +578,7 @@ try {
     if ($DiscFolder) {
       if ($DiscImages -or $RetailFiles) { throw 'Use DiscFolder, DiscImages, or RetailFiles by itself.' }
       $DiscImages = @(Find-DiscImages $DiscFolder)
-      if (!$NativeDestination) { $NativeDestination = "$root Retail Data" }
+      if (!$NativeDestination) { $NativeDestination = Get-DefaultExtractionFolder $root }
     }
     if ($DiscImages -and $RetailFiles) { throw 'Choose either existing retail data or four original images.' }
     if (!$DiscImages -and !$RetailFiles -and $receipt) { $RetailFiles = $receipt.native }
@@ -481,7 +593,7 @@ try {
         '2' {
           $DiscImages = @(Find-DiscImages (Read-RequiredPath 'Folder containing the four original BIN images'))
           if (!$NativeDestination) {
-            $defaultDestination = "$root Retail Data"
+            $defaultDestination = Get-DefaultExtractionFolder $root
             $entered = (Read-Host "New extraction folder, Enter for $defaultDestination").Trim().Trim('"')
             $NativeDestination = if ($entered) { $entered } else { $defaultDestination }
           }

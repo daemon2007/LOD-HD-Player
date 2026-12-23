@@ -12,10 +12,41 @@ function Show-BackgroundsHint($Index, [string]$Root) {
   }
 }
 
+function Get-UnusedPath([string]$Preferred) {
+  $path = $Preferred
+  for ($number = 2; ([IO.Directory]::Exists($path) -or [IO.File]::Exists($path)) -and $number -lt 1000; $number++) { $path = "$Preferred $number" }
+  if ([IO.Directory]::Exists($path) -or [IO.File]::Exists($path)) { throw "Could not find an unused folder name next to $Preferred." }
+  return $path
+}
+
+# An install that an older Player version started and never finished has an identity file and no receipt. Setup
+# sets such a folder aside only when it is certain what it is; anything else is left exactly as it is.
+function Assert-UnfinishedShape([string]$Root, [string]$Control, [string]$ShortId) {
+  if ([IO.File]::Exists((Get-Member $Control 'upgrade-v1.json'))) {
+    throw "The folder $Root holds an unfinished install ($ShortId) and an interrupted upgrade record. Setup does not expect both, so it changed nothing. Choose another installation folder."
+  }
+  $known = @('.hd-control','runtime','state','HD Backgrounds.cmd') + $front
+  $folders = '.hd-control','runtime','state'
+  $unknown = @(Get-ChildItem -LiteralPath $Root -Force | Where-Object {
+    $_.Name -inotin $known -or ($_.PSIsContainer -ne ($_.Name -iin $folders))
+  } | ForEach-Object Name)
+  if ($unknown.Count) {
+    throw "The folder $Root holds an unfinished install ($ShortId), but also files Setup did not put there: $($unknown -join ', '). To be safe Setup did not touch the folder. Move or rename it yourself and run Setup again, or choose another installation folder."
+  }
+}
+
+function Get-OwnFiles([string]$Root) {
+  $saves = @(Get-SaveFiles (Get-Member $Root 'state/saves') | Where-Object path -Like '*.dsav')
+  $other = @('config.conf','mods','corrections','corrections.disabled','user-packages','scenery.json','scenery-trust' |
+    Where-Object { Test-Path -LiteralPath (Get-Member $Root "state/$_") })
+  return @{ Saves=$saves; Other=$other }
+}
+
 $zip = $null
 $mediaStream = $null
 $lock = $null
 $guard = $null
+$asideNote = $null
 try {
   if ([Environment]::OSVersion.Platform -ne 'Win32NT' -or
       [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64' -or ![Environment]::Is64BitProcess) {
@@ -78,10 +109,68 @@ try {
     } finally { $first.Dispose() }
   }
   $identity = [IO.File]::ReadAllText($marker)
-  if ($identity -cne $uninstalledIdentity) { [void](Get-ReleaseVersion $identity) }
+  if ($identity -cne $uninstalledIdentity) {
+    try { [void](Get-ReleaseVersion $identity) }
+    catch { throw "The marker file $marker does not name a Player release this Setup knows. Setup did not touch the folder. Choose a new or empty installation folder, or restore this one from a backup." }
+  }
   $lock = if ($OperationLock) { $OperationLock } else { Open-Operation $control }
   $receipt = Read-Active $activePath
-  if (!$receipt -and $identity -cnotin $releaseId,$uninstalledIdentity) { throw 'Resume Setup with the original Player media.' }
+  $unfinished = $null
+  if (!$receipt -and $identity -cnotin $releaseId,$uninstalledIdentity) {
+    $unfinished = $identity.Substring('sc-hd-player-'.Length)
+    $thisRelease = $releaseId.Substring('sc-hd-player-'.Length)
+    if ((Get-ReleaseVersion $identity) -gt (Get-ReleaseVersion $releaseId)) {
+      throw "This folder holds an unfinished install from a newer Player ($unfinished), and this Setup is $thisRelease. Nothing was changed. Run Setup from the newer Player download, or choose another installation folder."
+    }
+    if ($Action -ne 'Setup' -or $OperationLock) {
+      throw "This Player folder was never finished: it holds an unfinished install from an older Player ($unfinished). Run Setup from this download. It sets the unfinished folder aside unchanged and starts a fresh install."
+    }
+    Assert-UnfinishedShape $root $control $unfinished
+    try { $guard = Open-GameGuard $root } catch { throw 'The game is running from the unfinished folder. Close it, then run Setup again.' }
+    $selection = Initialize-PlayerSetup $null $root $media $archivePath
+    # The fresh folder starts empty, so local files must come from the support folder, not from the old install.
+    foreach ($entry in $index.files) {
+      if ($entry.kind -cne 'local') { continue }
+      if (!$selection.Support) { throw "Select the local source installation containing $($entry.path.Substring(6))." }
+      $source = Get-Member $selection.Support $entry.path.Substring(6)
+      if (!(Test-Exact $source $entry)) { throw "The exact local support file is required: $source" }
+    }
+    if ([IO.Path]::GetDirectoryName($root) -eq $null) { throw "Cannot set aside a drive root: $root" }
+    $own = Get-OwnFiles $root
+    $aside = Get-UnusedPath "$root (unfinished setup $([DateTime]::Now.ToString('yyyy-MM-dd')))"
+    Write-Host "Found an unfinished install from an older Player ($unfinished) in: $root"
+    Write-Host 'It was never completed, so Setup will not build on it. Setup is setting that folder aside, unchanged and with nothing deleted, as:'
+    Write-Host "  $aside"
+    Write-Host "A fresh install then starts in $root."
+    # Release every handle in the folder: Windows will not rename a folder that has an open file inside it.
+    if ($guard) { $guard.Dispose(); $guard = $null }
+    $lock.Dispose()
+    $lock = $null
+    try { [IO.Directory]::Move($root,$aside) }
+    catch {
+      $reason = if ($_.Exception.InnerException) { $_.Exception.InnerException.Message } else { $_.Exception.Message }
+      throw "Setup could not move the unfinished folder aside ($($reason.TrimEnd('.'))). Nothing was changed.`nClose every program that may be using files in $root (File Explorer windows, a command prompt opened there, backup or antivirus scans) and run Setup again.`nIf it still fails, rename $root yourself, for example to $aside, or run Setup with a different installation folder. Do not delete the folder: it may hold your saves."
+    }
+    [void][IO.Directory]::CreateDirectory($control)
+    $first = [IO.File]::Open($marker,[IO.FileMode]::CreateNew)
+    try {
+      $identityBytes = [Text.Encoding]::ASCII.GetBytes($releaseId)
+      $first.Write($identityBytes,0,$identityBytes.Length)
+      $first.Flush($true)
+    } finally { $first.Dispose() }
+    $identity = $releaseId
+    $lock = Open-Operation $control
+    $asideNote = "Your unfinished earlier install is kept, unchanged, in: $aside`nDelete it yourself once you no longer need it."
+    if ($own.Saves.Count -or $own.Other.Count) {
+      Write-Host 'That folder also holds your own files. They were not changed and are not part of the new install:'
+      if ($own.Saves.Count) { Write-Host "  $($own.Saves.Count) save file(s) in $(Join-Path $aside 'state\saves')" }
+      if ($own.Other) { Write-Host "  settings or add-ons ($($own.Other -join ', ')) in $(Join-Path $aside 'state')" }
+      if ($own.Saves.Count) {
+        $copy = ([string](Read-Host "Copy the save files from $aside into the new install? [Y/N]")).Trim() -ieq 'Y'
+        Write-Record (Get-Member $control 'legacy-save-copy.json') @{ folder=$aside; copy=$copy }
+      }
+    }
+  }
   if ($receipt) {
     $prior = Read-ActiveIndex $receipt $control
     if ([IO.File]::Exists((Get-Member $control 'upgrade-v1.json'))) {
@@ -149,6 +238,7 @@ try {
       Write-Record $activePath @{release=$releaseId;index=$indexPin;owned=$owned;java=$selection.Jdk;native=$selection.Retail}
       if ([IO.File]::Exists($journalPath)) { [IO.File]::Delete($journalPath) }
       Write-Host "Player installed at: $root"
+      if ($asideNote) { Write-Host $asideNote }
       break
     }
     { $_ -in 'PlayHD','PlayNative','Verify' } {
