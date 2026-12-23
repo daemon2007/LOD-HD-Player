@@ -172,6 +172,7 @@ public class ItemListScreen extends MenuScreen {
       list.remove(list.getSelectedItem());
       final List<MenuEntryStruct04<ItemStack>> items = list.getItems();
       setInventoryFromDisplay(items, inv, items.size());
+      list.removeIf(MenuEntryStruct04::isEmpty);
       this.updateDescription(list.getSelectedItem());
     }
   }
@@ -195,7 +196,8 @@ public class ItemListScreen extends MenuScreen {
     playMenuSound(2);
     this.itemList.sort(menuItemIconComparator(List.of(LodMod.ITEM_IDS), stack -> stack.getItem().getRegistryId()));
     this.equipmentList.sort(menuEquipmentSlotComparator());
-    setInventoryFromDisplay(this.itemList.getItems(), gameState_800babc8.items_2e9, gameState_800babc8.items_2e9.getSize());
+    final var items = this.itemList.getItems();
+    setInventoryFromDisplay(items, gameState_800babc8.items_2e9, items.size());
     setInventoryFromDisplay(this.equipmentList.getItems(), gameState_800babc8.equipment_1e8, this.equipmentList.getItems().size());
     this.itemList.removeIf(MenuEntryStruct04::isEmpty);
     this.equipmentList.removeIf(MenuEntryStruct04::isEmpty);
