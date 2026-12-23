@@ -27,8 +27,12 @@
         <a href="#roster">Heroes</a>
         <a href="#install">Quick Start</a>
         <a href="#ecosystem">Ecosystem</a>
-        <a href="#chinese" lang="zh-Hans" aria-label="Chinese language preview">中文</a>
+        <a href="#chinese">Chinese Edition</a>
       </nav>
+      <div class="lang-switch" id="langSwitch" role="group" aria-label="Language / 语言" hidden>
+        <button type="button" data-lang="zh" lang="zh-Hans" aria-pressed="false">中文</button>
+        <button type="button" data-lang="en" lang="en" aria-pressed="true">English</button>
+      </div>
       <a class="btn btn-primary btn-sm" href="https://github.com/daemon2007/LOD-HD-Player/releases/latest">
         Download v0.1.9-beta
       </a>
@@ -312,14 +316,14 @@
       </div>
     </section>
 
-    <!-- CHINESE LANGUAGE PREVIEW -->
+    <!-- CHINESE EDITION -->
     <section class="section section-alt" id="chinese">
       <div class="container">
         <div class="section-head">
-          <span class="section-kicker">Future Language Support</span>
-          <h2>Chinese Language Preview <span lang="zh-Hans">中文预览</span></h2>
-          <p>An early look at Simplified Chinese dialogue running with HD characters. Chinese is planned for a future version and is not included in the current download.</p>
-          <p class="preview-zh" lang="zh-Hans">简体中文对话与高清角色的早期预览。中文支持计划在未来版本中推出，当前下载版本尚不包含。</p>
+          <span class="section-kicker">In Testing</span>
+          <h2>The Chinese Edition</h2>
+          <p>A separate, experimental build plays the Simplified Chinese fan translation with HD characters. It is in small-scale testing and cannot be downloaded yet. The Player on this page needs NTSC-U discs and shows English text.</p>
+          <p class="preview-zh" lang="zh-Hans">中文版正在小范围测试，目前还不能下载。点击页面顶部的“中文”，可以用中文阅读整个网站。</p>
         </div>
 
         <div class="preview-grid">
@@ -342,7 +346,7 @@
             </figcaption>
           </figure>
         </div>
-        <p class="preview-note">Backgrounds shown are from the optional 4K background pack by qmqz.</p>
+        <p class="preview-note">Chinese fan translation by 龙骑士传说吧 and 意志之路. Backgrounds shown are from the optional 4K background pack by qmqz.</p>
       </div>
     </section>
   </main>
@@ -362,6 +366,7 @@
     </div>
   </footer>
 
+  <script src="lang.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
