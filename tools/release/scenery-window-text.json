@@ -13,6 +13,8 @@
     "kept": "Your selections were kept.",
     "pressEnter": "Press Enter or Rescan to check this folder before saving.",
     "previousCannot": "Previous selections cannot be used until the folder is checked.",
+    "pressEnterFirst": "Press Enter or Rescan to check the folder first. Saving stays off until then.",
+    "setupCannotOpen": "The setup steps could not be opened. They are the file \"Set up the 4K pack.html\" in the runtime folder of this Player.",
     "saved": "Settings saved. Open Play HD to start the game.",
     "savedTitle": "HD Backgrounds and Extras",
     "discardTitle": "Discard changes?",

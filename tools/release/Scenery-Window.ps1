@@ -91,7 +91,7 @@ try {
 $ctl = @{}
 foreach ($name in 'Scroll','FolderHint','Heading','Subtitle','Links','Lettering','Folder','Browse','Rescan','Status','Warn','Banner','BannerTitle','BannerSteps','SetupSteps','Switches','FpsHost',
   'HelpTitle','HelpText','HelpCost','AllVerified','Off','Summary','ThanksHost','UpdateCheck','Cast','Cancel','Save') { $ctl[$name] = $window.FindName($name) }
-$ui = @{ rows=$null; checked=@{}; root=''; saved=$null; dirty=$false; scanned=$false; loading=$false; items=@{}; result='cancelled' }
+$ui = @{ rows=$null; checked=@{}; root=''; saved=$null; dirty=$false; scanned=$false; changed=$false; loading=$false; items=@{}; result='cancelled' }
 $setupPage = Join-Path (Split-Path $PSScriptRoot) 'Set up the 4K pack.html'
 if (!(Test-Path -LiteralPath $setupPage)) { $setupPage = Join-Path $PSScriptRoot 'Set up the 4K pack.html' }
 
@@ -227,7 +227,9 @@ function Update-View {
   $ctl.SetupSteps.Visibility = if (Test-Path -LiteralPath $setupPage) { 'Visible' } else { 'Collapsed' }
   $ctl.AllVerified.IsEnabled = $ui.scanned
   $anyOn = @($ui.checked.Values | Where-Object { $_ }).Count -gt 0
-  $ctl.Save.IsEnabled = !$anyOn -or $ui.scanned
+  # A folder that was typed or pasted and not checked yet cannot be saved (an emptied box can, after the question); otherwise ticks need a scan.
+  $needsScan = $ui.changed -and $ctl.Folder.Text.Trim() -and !$ui.scanned
+  $ctl.Save.IsEnabled = !$needsScan -and (!$anyOn -or $ui.scanned)
   if ($ui.scanned) {
     $counts = Get-WindowCounts $catalog $switches $ui.checked $ui.rows
     $ctl.Summary.Text = if (!($counts.places + $counts.parts + $counts.effects)) { $w.summaryNone } else {
@@ -286,6 +288,7 @@ function Start-Scan {
     $ui.rows = $scan.rows
     $ui.checked = Get-InitialChecked $scan.rows $ui.saved
     $ui.scanned = $true
+    $ui.changed = $false
     $ctl.Status.Text = $w.scannedStatus
   } catch { $ctl.Status.Text = $_.Exception.Message } finally { $ui.loading = $false; Set-Busy $false }
   Update-View
@@ -320,9 +323,11 @@ $ctl.Folder.Add_TextChanged({
   if ($ui.loading) { return }
   $ui.scanned = $false
   $ui.rows = $null
+  $ui.root = ''
+  $ui.changed = $true
   $ui.checked = @{}
   $ctl.Summary.Text = ''
-  if ($ctl.Folder.Text.Trim()) { $ctl.Status.Text = $w.previousCannot }
+  if ($ctl.Folder.Text.Trim()) { $ctl.Status.Text = $w.pressEnterFirst }
   Update-View
 })
 $ctl.Folder.Add_KeyDown({ param($s,$e) if ($e.Key -eq 'Return') { $e.Handled = $true; Start-Scan } })
@@ -337,7 +342,9 @@ $ctl.AllVerified.Add_Click({ if ($ui.scanned) { $ui.checked = Set-AllVerified $s
 $ctl.Off.Add_Click({ $next = @{}; foreach ($key in $ui.checked.Keys) { $next[$key] = $false }; $ui.checked = $next; $ui.dirty = $true; Update-View })
 $ctl.Save.Add_Click({ Invoke-SaveClick })
 $ctl.Cancel.Add_Click({ $window.Close() })
-$ctl.SetupSteps.Add_Click({ try { Start-Process -LiteralPath $setupPage } catch { } })
+$ctl.SetupSteps.Add_Click({
+  try { Start-Process -FilePath $setupPage -ErrorAction Stop } catch { $ctl.Status.Text = $w.setupCannotOpen }
+})
 $thanksLink.Add_Click({ try { Show-ThanksCard $false } catch { $ctl.Status.Text = 'Could not show the thank-you card.' } })
 $ctl.Lettering.Add_MouseLeftButtonUp({ try { Show-ThanksCard $false } catch { } })
 $window.Add_SizeChanged({ Update-CastVisibility })

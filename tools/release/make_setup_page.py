@@ -20,18 +20,17 @@ STYLE = ('body{margin:0;background:#090b10;color:#f3f6fa;font:16px/1.55 "Segoe U
 
 
 def inline(text):
-    parts = re.split(r'(`[^`]+`)', text)
-    out = []
-    for part in parts:
-        if part.startswith('`') and part.endswith('`') and len(part) > 2:
-            out.append('<code>' + html.escape(part[1:-1]) + '</code>')
-            continue
-        part = html.escape(part, quote=False)
-        part = re.sub(r'\*\*(.+?)\*\*', r'<strong>\1</strong>', part)
-        part = re.sub(r'(?<![\w*])\*(?!\s)([^*]+?)\*(?![\w*])', r'<em>\1</em>', part)
-        part = re.sub(r'(https://[^\s<)]+)', lambda m: '<a href="%s">%s</a>' % (m.group(1).replace('&amp;', '&amp;'), m.group(1)), part)
-        out.append(part)
-    return ''.join(out)
+    # Code spans are lifted out first so bold and italic can wrap them ("**a `b` c**").
+    codes = []
+    def lift(match):
+        codes.append('<code>' + html.escape(match.group(1)) + '</code>')
+        return '\x00%d\x00' % (len(codes) - 1)
+    part = re.sub(r'`([^`]+)`', lift, text)
+    part = html.escape(part, quote=False)
+    part = re.sub(r'\*\*(.+?)\*\*', r'<strong>\1</strong>', part)
+    part = re.sub(r'(?<![\w*])\*(?!\s)([^*]+?)\*(?![\w*])', r'<em>\1</em>', part)
+    part = re.sub(r'(https://[^\s<)]+)', lambda m: '<a href="%s">%s</a>' % (m.group(1), m.group(1)), part)
+    return re.sub(r'\x00(\d+)\x00', lambda m: codes[int(m.group(1))], part)
 
 
 def convert(markdown):

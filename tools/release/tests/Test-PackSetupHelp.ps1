@@ -92,6 +92,8 @@ $again = Join-Path $Scratch 'again.html'
 if ($LASTEXITCODE) { throw 'The page generator failed.' }
 Assert-Case ([Convert]::ToBase64String([IO.File]::ReadAllBytes($page)) -ceq [Convert]::ToBase64String([IO.File]::ReadAllBytes($again))) 'the shipped page is exactly what the generator makes from docs/setup-4k-pack.md'
 $html = [IO.File]::ReadAllText($page,[Text.Encoding]::UTF8)
+Assert-Case ($html -cnotmatch '\*\*|<strong></strong>') 'no raw ** mark is left on the setup page (bold may wrap a code word)'
+Assert-Case ($html -cmatch '<strong>[^<]*<code>[^<]*</code>[^<]*</strong>') 'bold around a code word is converted'
 $md = [IO.File]::ReadAllText($source,[Text.Encoding]::UTF8)
 $words = Get-Content -LiteralPath (Join-Path $tool 'scenery-window-text.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $links = @($words.links | ForEach-Object { $_.url })

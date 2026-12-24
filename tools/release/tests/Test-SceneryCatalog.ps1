@@ -239,7 +239,13 @@ if ($narrowSource -ceq $source) { throw 'Narrow catalog substitution failed' }
     Invoke-Click $save
     Assert-Case ((Get-FileHash -LiteralPath (Join-Path $state 'scenery.json') -Algorithm SHA256).Hash -ceq $beforePending -and $script:cards -eq 1 -and $script:messages -eq 1 -and $status.Text -match 'traversal|Check the folder again') 'an unchecked folder with a ticked pack box refuses to save, exactly as before'
     $marker.Checked = $false
-    Assert-Case ($save.Enabled) 'with no pack box ticked Save needs no folder check'
+    # Changed test (0.2 review): this line used to expect Save to stay on after a typed, unchecked folder with nothing ticked, which let Save wipe the saved mods
+    # without a question. A non-empty folder that was changed and not checked now keeps Save off; an emptied box can still be saved (after the question).
+    Assert-Case (!$save.Enabled -and $ui.root -ceq '') 'a typed, unchecked folder keeps Save off even with nothing ticked and forgets the checked folder'
+    $folder.Text = ''
+    Assert-Case ($save.Enabled) 'an emptied folder box can be saved (the existing question comes first)'
+    $folder.Text = "$pack\.."
+    Assert-Case (!$save.Enabled -and $status.Text -match 'Press Enter or Rescan' -and $summary.Text -match 'Press Enter or Rescan') 'typing a folder again turns Save off again and says to press Enter or Rescan'
     $folder.Text = $pack
     $ui.dirty = $false
     Show-Inventory

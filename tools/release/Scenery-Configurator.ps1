@@ -152,12 +152,14 @@ $save = Add-Control Button 'Save' (574 + $dx) (612 + $shift) 122 34
 $cancel = Add-Control Button 'Cancel' (446 + $dx) (612 + $shift) 120 34
 $cancel.DialogResult = 'Cancel'
 $form.CancelButton = $cancel
-$ui=@{dirty=$false; loading=$false; root=''; scanned=$false}
+$ui=@{dirty=$false; loading=$false; root=''; scanned=$false; changed=$false}
 # The picture check's progress line, used by Rescan and by Save. The window ignores input meanwhile.
 $progress = { param($done,$total) $status.Text = "Checking battle arena pictures: $done of $total files..."; $status.Refresh(); [Windows.Forms.Application]::DoEvents() }
 # Save needs a checked pack folder only when a pack box is ticked. 60 FPS and "everything off" need no folder.
 function Update-SaveEnabled {
-  $save.Enabled = (!@($boxes | Where-Object Checked).Count) -or $ui.scanned
+  # A folder that was typed or pasted and not checked yet cannot be saved (an emptied box can, after the question); otherwise ticks need a scan.
+  $needsScan = $ui.changed -and $folder.Text.Trim() -and !$ui.scanned
+  $save.Enabled = !$needsScan -and ((!@($boxes | Where-Object Checked).Count) -or $ui.scanned)
 }
 function Update-Summary {
   $checked = @($boxes | Where-Object Checked)
@@ -212,6 +214,7 @@ function Show-Inventory {
     $ui.loading=$false
     Set-Choices ([bool]$ui.root)
     $ui.scanned=[bool]$ui.root
+    $ui.changed=$false
     Update-SaveEnabled
     $status.Text='Your selections were kept.'
     Update-Summary
@@ -252,6 +255,7 @@ function Show-Inventory {
     Update-Summary
     $status.Text='Verified files match the versions checked with Player. Experimental files need your approval. Missing files cannot be selected.'
     $ui.scanned=$true
+    $ui.changed=$false
     Update-SaveEnabled
   } catch { $status.Text=$_.Exception.Message } finally { $form.Enabled=$true; $form.UseWaitCursor=$false; $ui.loading=$false }
 }
@@ -260,9 +264,16 @@ $folder.Add_TextChanged({
   if ($ui.loading) { return }
   Set-Choices $false
   $ui.scanned=$false
+  $ui.root=''
+  $ui.changed=$true
   Update-SaveEnabled
-  $summary.Text='Press Enter or Rescan to check this folder before saving.'
-  $status.Text='Previous selections cannot be used until the folder is checked.'
+  if ($folder.Text.Trim()) {
+    $summary.Text='Press Enter or Rescan to check this folder before saving.'
+    $status.Text='Press Enter or Rescan to check the folder first. Saving stays off until then.'
+  } else {
+    $summary.Text=''
+    $status.Text='Previous selections cannot be used until the folder is checked.'
+  }
 })
 $folder.Add_KeyDown({
   if ($_.KeyCode -eq 'Enter') { $_.SuppressKeyPress=$true; Show-Inventory }

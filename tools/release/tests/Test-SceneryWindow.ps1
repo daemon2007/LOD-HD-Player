@@ -241,6 +241,59 @@ $freshState = Join-Path $Scratch 'fresh'
   $heights = @(); foreach ($h in @($w.legend) + @($w.switches.PSObject.Properties | ForEach-Object { $_.Value })) { Set-Help $h; $panel.Measure([Windows.Size]::new(1184,[double]::PositiveInfinity)); $heights += [Math]::Round($panel.DesiredSize.Height) }
   Assert-Case (@($heights | Select-Object -Unique).Count -eq 1) 'the help panel has the same height for every help text, so it never jumps'
 }
+# The Save rule: a folder that was typed and not checked cannot be saved; an emptied box can, after the question; 60 FPS alone needs no scan.
+$ruleState = Join-Path $Scratch 'rulestate'
+New-Item -ItemType Directory -Path $ruleState -Force | Out-Null
+Copy-Item -LiteralPath (Join-Path $stateDir 'scenery.json') -Destination $ruleState
+function Read-Rule { [IO.File]::ReadAllBytes((Join-Path $ruleState 'scenery.json')) }
+& {
+  . $windowBlock -State $ruleState -JavaHome $JavaHome -CatalogPath $seedPath -InspectorClasspath $insp
+  function Show-ThanksCard([bool]$AfterSave) { }
+  function Show-Info([string]$Text,[string]$Title) { }
+  $script:asked = 0; $script:answer = $false
+  function Show-Question([string]$Title,[string]$Text,[string]$Kind) { $script:asked++; return $script:answer }
+  Start-Scan
+  Assert-Case ($ui.scanned -and $ctl.Save.IsEnabled) 'rule: a scanned folder can be saved'
+  $before = Read-Rule
+  # the wipe case: the folder text is replaced and not checked
+  $ctl.Folder.Text = Join-Path $Scratch 'somewhere else'
+  Assert-Case (!$ctl.Save.IsEnabled -and $ui.root -ceq '' -and $ctl.Status.Text -ceq $w.pressEnterFirst) 'rule: a changed folder that was not checked turns Save off, forgets the checked folder and says to press Enter or Rescan'
+  Invoke-SaveClick
+  Assert-Case ($script:asked -eq 1 -and [Convert]::ToBase64String((Read-Rule)) -ceq [Convert]::ToBase64String($before)) 'rule: if Save is reached anyway the question comes first, and No leaves the file byte-identical'
+  # an emptied box
+  $ctl.Folder.Text = ''
+  Assert-Case ($ctl.Save.IsEnabled) 'rule: an emptied folder box can be saved'
+  $script:asked = 0; Invoke-SaveClick
+  Assert-Case ($script:asked -eq 1 -and [Convert]::ToBase64String((Read-Rule)) -ceq [Convert]::ToBase64String($before)) 'rule: an emptied box asks the existing question, and No leaves the file byte-identical'
+  $ctl.Folder.Text = $pack; Assert-Case (!$ctl.Save.IsEnabled) 'rule: typing the folder again turns Save off again'
+  Start-Scan
+  Assert-Case ($ctl.Save.IsEnabled) 'rule: Enter or Rescan turns Save back on'
+}
+& {
+  # a first-time pasted folder, and 60 FPS alone
+  . $windowBlock -State $freshState -JavaHome $JavaHome -CatalogPath $seedPath -InspectorClasspath $insp
+  function Show-ThanksCard([bool]$AfterSave) { }
+  function Show-Info([string]$Text,[string]$Title) { }
+  $ctl.Folder.Text = $pack
+  Assert-Case (!$ctl.Save.IsEnabled) 'rule: a first-time pasted folder cannot be saved before it is checked'
+  Start-Scan
+  Assert-Case ($ctl.Save.IsEnabled) 'rule: after the check it can'
+  $ctl.Folder.Text = ''
+  $fps.IsChecked = $true
+  Assert-Case ($ctl.Save.IsEnabled) 'rule: changing only 60 FPS with an empty folder box saves without a scan'
+}
+# The setup button: Start-Process has no -LiteralPath; the call must be valid for a path with spaces.
+$windowText = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\Scenery-Window.ps1') -Raw
+Assert-Case ($windowText -cnotmatch 'Start-Process\s+-LiteralPath' -and $windowText -cmatch 'Start-Process -FilePath \$setupPage') 'the setup button opens the page with -FilePath'
+$probe = Join-Path $Scratch 'a folder with spaces\Set up the 4K pack.html'
+New-Item -ItemType Directory -Path (Split-Path $probe) -Force | Out-Null; Set-Content -LiteralPath $probe 'x'
+$ast = [Management.Automation.Language.Parser]::ParseInput('Start-Process -FilePath $setupPage -ErrorAction Stop',[ref]$null,[ref]$null)
+$cmd = $ast.Find({ param($n) $n -is [Management.Automation.Language.CommandAst] },$true)
+$names = @($cmd.CommandElements | Where-Object { $_ -is [Management.Automation.Language.CommandParameterAst] } | ForEach-Object ParameterName)
+Assert-Case (@($names | Where-Object { (Get-Command Start-Process).Parameters.ContainsKey($_) }).Count -eq $names.Count) 'every parameter of that call exists on Start-Process'
+foreach ($file in Get-ChildItem (Join-Path $PSScriptRoot '..') -Filter '*.ps1') {
+  Assert-Case (([IO.File]::ReadAllText($file.FullName)) -cnotmatch 'Start-Process\s+-LiteralPath') "no script uses Start-Process -LiteralPath ($($file.Name))"
+}
 # ---------- texts, links, files ----------
 $textFile = Join-Path $tool 'scenery-window-text.json'
 $words = Get-Content -LiteralPath $textFile -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -260,7 +313,7 @@ $readme = [IO.File]::ReadAllText((Join-Path (Split-Path (Split-Path (Split-Path 
 $urls = @($words.links | ForEach-Object { $_.url })
 Assert-Case ($words.links[0].id -ceq 'official' -and $words.links[1].id -ceq 'googleDrive' -and $words.links[2].id -ceq 'oneDrive' -and @($urls | Where-Object { $_ -notmatch '^https://(drive\.google\.com|1drv\.ms)/' }).Count -eq 0 -and $readme.Contains($urls[1]) -and $readme.Contains($urls[2])) 'the window links are the approved ones, official first, then Google Drive and OneDrive, as in the README'
 $starts = [regex]::Matches($windowText,'Start-Process[^\r\n]*')
-Assert-Case ($starts.Count -eq 2 -and @($starts | Where-Object { $_.Value -match '\(\[string\]\$s\.Tag\)|-LiteralPath \$setupPage' }).Count -eq 2) 'the window only opens a link address or the setup page it ships'
+Assert-Case ($starts.Count -eq 2 -and @($starts | Where-Object { $_.Value -match '\(\[string\]\$s\.Tag\)|-FilePath \$setupPage' }).Count -eq 2) 'the window only opens a link address or the setup page it ships'
 Assert-Case ($windowText -notmatch 'Invoke-WebRequest|WebClient|Invoke-RestMethod|Test-Connection') 'the window makes no network call'
 $cast = [IO.File]::ReadAllText((Join-Path $tool 'Cast-Drawing.xaml'))
 Assert-Case ($cast -notmatch '<TextBlock|<Image|FontFamily|Source=' -and $cast.Length -lt 80000) 'the cast drawing is plain vector shapes, with no text and no picture files'
