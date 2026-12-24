@@ -55,6 +55,9 @@ $main = [IO.File]::ReadAllText((Join-Path $tool 'Player-Manager-Main.ps1.in'))
 Assert-Case (([regex]::Matches($update,'function Show-StartTip\(\[string\]\$Root\) \{ \}')).Count -eq 1 -and ([regex]::Matches($main,'Show-StartTip \$root')).Count -eq 1 -and $main -match "if \(\`$outcome -ceq 'Skipped'\) \{ Show-StartTip \`$root \}") 'the shared updater part still has one empty hook, called only when no new-version message was shown'
 $builder = [IO.File]::ReadAllText((Join-Path $tool 'build_player_v020.py'))
 Assert-Case ($builder -match 'edit=add_start_tip' -and $builder.Contains("'Player-Update.ps1.in'") -eq $false) 'the builder fills the hook itself and leaves the shared files alone'
+$hookProbe = "import sys; sys.path.insert(0, r'$(Split-Path $PSScriptRoot)'); import build_player_v020 as b; stub = b'x\r\nfunction Show-StartTip([string]`$Root) { }\r\ny'; out = b.add_start_tip(stub); sys.exit(0 if isinstance(out, bytes) and b'Show-StartTip' in out and out.startswith(b'x\r\n') and out.endswith(b'\r\ny') and out != stub else 1)"
+& $Python -I -c $hookProbe
+Assert-Case ($LASTEXITCODE -eq 0) 'the hook fill works on the rendered manager bytes and keeps its line endings'
 
 # ---- the check before launch covers every window file ----
 $loop = [regex]::Match($main,'(?s)foreach \(\$tool in ([^\r\n]+) \{\r?\n.*?\r?\n    \}\r?\n')

@@ -48,12 +48,16 @@ LAUNCHERS = ('Launch-HDRelease.ps1', 'HD Backgrounds.cmd', 'Scenery-Configuratio
 
 
 def add_start_tip(manager):
-    """The one-time 4K pack tip goes behind the updater part's empty Show-StartTip, so the shared updater files stay as they are."""
+    """The one-time 4K pack tip goes behind the updater part's empty Show-StartTip, so the shared updater files stay as they are.
+    The rendered manager is bytes (as the shared builder writes it); text is accepted too."""
+    as_bytes = isinstance(manager, bytes)
+    text = manager.decode('utf-8') if as_bytes else manager
     stub = 'function Show-StartTip([string]$Root) { }'
-    require(manager.count(stub) == 1, 'The start tip hook is missing or repeated in the manager')
+    require(text.count(stub) == 1, 'The start tip hook is missing or repeated in the manager')
     tip = (TOOL / 'Player-StartTip.ps1.in').read_text(encoding='utf-8')
     require(tip.isascii(), 'The start tip must be plain ASCII')
-    return manager.replace(stub, tip[tip.index('function Show-StartTip'):].rstrip())
+    text = text.replace(stub, tip[tip.index('function Show-StartTip'):].rstrip())
+    return text.encode('utf-8') if as_bytes else text
 
 
 def tracked(commit, prefixes):
