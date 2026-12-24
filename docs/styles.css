@@ -297,6 +297,8 @@ html[lang="zh-Hans"] .hero-backdrop {
   margin: 0;
 }
 
+.hero-footnote.version-note { color: var(--text); margin-bottom: 8px; }
+
 /* SECTIONS */
 .section { padding: 84px 0; }
 .section-alt {
