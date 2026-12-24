@@ -294,6 +294,81 @@ Assert-Case (@($names | Where-Object { (Get-Command Start-Process).Parameters.Co
 foreach ($file in Get-ChildItem (Join-Path $PSScriptRoot '..') -Filter '*.ps1') {
   Assert-Case (([IO.File]::ReadAllText($file.FullName)) -cnotmatch 'Start-Process\s+-LiteralPath') "no script uses Start-Process -LiteralPath ($($file.Name))"
 }
+# ---------- parity: the new window and the classic fallback window keep saved choices the same way ----------
+# Both run their real code against the same saved profile and the same fixture pack. (Changed 0.2: the classic window used to read .Enabled of a control
+# inside the form it had just disabled for the scan, so it restored no saved tick and the next Save removed every saved mod.)
+$narrowSeed = [pscustomobject]@{ revision=2; modules=@($seed.modules | Where-Object { $_.category -cin 'background','interface' }) }
+$narrowSeedPath = Join-Path $Scratch 'seed-narrow.json'
+Write-SceneryJson $narrowSeedPath $narrowSeed
+$classicSource = [IO.File]::ReadAllText((Join-Path $tool 'Scenery-Configurator.ps1'))
+$classicCut = $classicSource.IndexOf('try { [void]$form.ShowDialog()')
+if ($classicCut -lt 0) { throw 'Missing configurator entry point' }
+$classicSource = $classicSource.Substring(0,$classicCut).Replace('$PSScriptRoot',("'" + $tool.Replace("'","''") + "'"))
+$classicSource = $classicSource.Replace("Join-Path '$($tool.Replace("'","''"))' 'scenery-seed.json'","'$($narrowSeedPath.Replace("'","''"))'")
+$classicSource = $classicSource.Replace('Get-SceneryInventory $candidate $State $JavaHome',"Get-SceneryInventory `$candidate `$State `$JavaHome `$null `$null '$($insp.Replace("'","''"))' '$($narrowSeedPath.Replace("'","''"))'")
+$classicBlock = [scriptblock]::Create($classicSource)
+$env:LOD_HD_CLASSIC_WINDOW = '1'   # the classic script opens the new window first unless told not to
+function Invoke-ClassicClick($Button) { $Button.GetType().GetMethod('OnClick',[Reflection.BindingFlags]'NonPublic,Instance').Invoke($Button,@([EventArgs]::Empty)) | Out-Null }
+function Write-ParityProfile([string]$Dir,[string[]]$Ids) {
+  [void][IO.Directory]::CreateDirectory($Dir)
+  Write-SceneryJson (Join-Path $Dir 'scenery.json') ([ordered]@{schemaVersion=2;enabled=$true;packRoot=$pack;preset='custom';smoothBattles=$false;
+    modules=@($Ids | ForEach-Object { @{id=$_;file="$_.jar";sha256=$hashes[$_];enabled=$true} })})
+}
+function Invoke-Parity([string]$Kind,[string]$Case,[string[]]$Ids,[string]$Action) {
+  $dir = Join-Path $Scratch "par-$Kind-$Case"
+  Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
+  Write-ParityProfile $dir $Ids
+  $script:twice = $null
+  foreach ($round in 1,2) {
+    if ($Kind -ceq 'new') {
+      & {
+        . $windowBlock -State $dir -JavaHome $JavaHome -CatalogPath $narrowSeedPath -InspectorClasspath $insp
+        function Show-ThanksCard([bool]$AfterSave) { }
+        function Show-Info([string]$Text,[string]$Title) { }
+        function Show-Question([string]$Title,[string]$Text,[string]$Kind) { return $true }
+        Start-Scan
+        if ($round -eq 1) {
+          if ($Action -ceq 'fps') { $fps.IsChecked = $true }
+          if ($Action -ceq 'update') { $ctl.UpdateCheck.IsChecked = $false }
+        }
+        Invoke-SaveClick
+      }
+    } else {
+      & {
+        . $classicBlock -State $dir -JavaHome $JavaHome
+        function Show-ThanksCard([bool]$AfterSave) { }
+        function Show-SavedMessage { }
+        $folder.Text = $pack
+        Show-Inventory
+        if ($round -eq 1) {
+          if ($Action -ceq 'fps') { $fps.Checked = $true }
+          if ($Action -ceq 'update') { $updateCheck.Checked = $false }
+        }
+        Invoke-ClassicClick $save
+      }
+    }
+    if ($round -eq 1) { $script:firstBytes = [IO.File]::ReadAllBytes((Join-Path $dir 'scenery.json')) }
+  }
+  $profile = Read-SceneryJson (Join-Path $dir 'scenery.json')
+  [pscustomobject]@{ ids = (@($profile.modules | Where-Object enabled | ForEach-Object { $_.id } | Sort-Object) -join ','); smooth = [bool]$profile.smoothBattles
+    update = ($profile.PSObject.Properties['updateCheck'] -and [bool]$profile.updateCheck); stable = ([Convert]::ToBase64String($script:firstBytes) -ceq [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $dir 'scenery.json')))) }
+}
+$parityCases = @(
+  @{ name='reopen';  ids=@('bg1','ui_a'); action='none';   expect='bg1,ui_a'; smooth=$false; update=$true },
+  @{ name='fps';     ids=@('bg1','ui_a'); action='fps';    expect='bg1,ui_a'; smooth=$true;  update=$true },
+  @{ name='update';  ids=@('bg1','ui_a'); action='update'; expect='bg1,ui_a'; smooth=$false; update=$false },
+  @{ name='partly';  ids=@('bg1','bg2','ui_a'); action='none'; expect='bg1,bg2,ui_a'; smooth=$false; update=$true },
+  @{ name='missing'; ids=@('bg1','bg3','ui_a'); action='none'; expect='bg1,ui_a'; smooth=$false; update=$true }
+)
+foreach ($case in $parityCases) {
+  $results = @{}
+  foreach ($kind in 'new','classic') { $results[$kind] = Invoke-Parity $kind $case.name $case.ids $case.action }
+  foreach ($kind in 'new','classic') {
+    $r = $results[$kind]
+    Assert-Case ($r.ids -ceq $case.expect -and $r.smooth -eq $case.smooth -and $r.update -eq $case.update) "parity $($case.name), $kind window: saved choices that are still available stay ($($r.ids)), 60 FPS $($r.smooth), update box $($r.update)"
+    Assert-Case $r.stable "parity $($case.name), $kind window: saving again without a click writes the same bytes"
+  }
+}
 # ---------- texts, links, files ----------
 $textFile = Join-Path $tool 'scenery-window-text.json'
 $words = Get-Content -LiteralPath $textFile -Raw -Encoding UTF8 | ConvertFrom-Json

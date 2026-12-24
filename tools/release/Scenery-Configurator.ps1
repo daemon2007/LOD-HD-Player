@@ -178,7 +178,8 @@ function Sync-BoxControls {
     $ticked = @($usable | Where-Object Checked)
     $control.CheckState = if ($ticked.Count -eq 0) { 'Unchecked' } elseif ($ticked.Count -eq $usable.Count) { 'Checked' } else { 'Indeterminate' }
     $scanned = @($members | Where-Object Tag).Count -gt 0
-    $control.Enabled = @($members | Where-Object Enabled).Count -gt 0
+    # The row status, not .Enabled: a control inside a disabled form (the scan disables the form) reads as disabled.
+    $control.Enabled = $usable.Count -gt 0
     $control.Text = if (!$scanned) { $control.Tag.label } elseif ($members.Count -gt 1) { "$($control.Tag.label)  ($($usable.Count) of $($members.Count))" } else { "$($control.Tag.label)  ($($members[0].Tag.status))" }
     $names = @($members | ForEach-Object { $entry = $_.Tag; if ($entry) { "$($entry.id): $($entry.status)" } else { "$($_.Name)" } })
     $toolTip.SetToolTip($control, ($names -join [Environment]::NewLine))
@@ -247,7 +248,7 @@ function Show-Inventory {
       if ($extraNames.ContainsKey($row.id)) { $label = $extraNames[$row.id] }
       $box.Text = if ($kind[$row.id] -cne 'background') { "$label  ($($row.status))" } else { "$($row.group)  /  $label  ($($row.status))" }
       $box.Enabled = $row.status -in 'Verified','Experimental'
-      $box.Checked = $box.Enabled -and @($saved.modules | Where-Object {
+      $box.Checked = ($row.status -in 'Verified','Experimental') -and @($saved.modules | Where-Object {
         $_.id -ceq $row.id -and $_.enabled -and $_.sha256 -ceq $row.sha256
       }).Count -eq 1
     }
