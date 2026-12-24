@@ -56,6 +56,49 @@ class NpcLocomotionRigTest {
     assertEquals(0, forward.z, 1e-6);
   }
 
+  /** Low-poly part origins that lean the neck back and push the knees forward must not tilt or bend the HD body. */
+  @Test void offsetNativePivotsDoNotLeanTheBodyOrBendTheKnees() throws IOException {
+    final var f = fixture();
+    final var pose = new Keyframe0c[ROLES.length];
+    for(int role = 0; role < ROLES.length; role++) {
+      pose[role] = new Keyframe0c();
+      pose[role].translate_06.set(f.model.modelParts_00[role].coord2_04.coord.transfer);
+    }
+    pose[NECK].translate_06.z -= 30;
+    pose[LEFT_LEG].translate_06.z += 20;
+    pose[RIGHT_LEG].translate_06.z += 20;
+    pose[LEFT_FOOT].translate_06.z += 10;
+    pose[RIGHT_FOOT].translate_06.z += 10;
+    final var frames = f.binding.referenceFrames(pose);
+    final var up = frames.nativeBody().getColumn(1, new Vector3f());
+    assertEquals(-1, up.y, 1e-5);
+    assertEquals(0, up.z, 1e-5);
+    for(final int role : new int[]{HIPS, TORSO, LEFT_UPLEG, RIGHT_UPLEG, LEFT_LEG, RIGHT_LEG}) {
+      final int joint = f.binding.mapping.anchors[role];
+      // Identity part rotations here, so the base is the joint's reference orientation: limbs hang straight down.
+      final var down = frames.bases()[joint].transform(new Vector3f(0, -1, 0));
+      assertEquals(1, down.y, 1e-5, "role " + role);
+      assertEquals(0, down.z, 1e-5, "role " + role);
+    }
+  }
+
+  /** A standing villager keeps its legs straight: the canonical idle must not bend the hips and knees. */
+  @Test void standingIdleKeepsTheLegsStraight() throws IOException {
+    final var f = fixture();
+    final var skin = f.bind.skin();
+    final var output = f.binding.vertices.clone();
+    final var idle = f.controller.step(STAND_IDLE, new Vector3f(), 0, 0, -1, 6, false, true);
+    final var pose = f.rig.pose(idle);
+    skin.applyNpc(f.model, output, pose);
+    // Straight legs reach the floor from the standing hip height, so the planted-foot correction has nothing to lower.
+    assertEquals(f.bind.floor(), skin.soleMaxY(pose.mappings(), f.binding.leftSoleVertices, pose.hips()), 1e-3 * f.bind.height());
+    assertEquals(f.bind.floor(), skin.soleMaxY(pose.mappings(), f.binding.rightSoleVertices, pose.hips()), 1e-3 * f.bind.height());
+    for(final int[] section : new int[][]{{LEFT_UPLEG, LEFT_LEG}, {LEFT_LEG, LEFT_FOOT}, {RIGHT_UPLEG, RIGHT_LEG}, {RIGHT_LEG, RIGHT_FOOT}}) {
+      final var segment = skin.jointPosition(f.binding.mapping.anchors[section[1]]).sub(skin.jointPosition(f.binding.mapping.anchors[section[0]]));
+      assertEquals(0, Math.toDegrees(Math.atan2(segment.z, Math.abs(segment.y))), 1.0, "section " + section[0]);
+    }
+  }
+
   @Test void plantedMeshSolesStayWithinContactBoundsAtWalkAndRun() throws IOException {
     for(final var clip : List.of(WALK, RUN)) {
       for(final int step : new int[]{1, 4}) {

@@ -12,6 +12,8 @@ import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
+import javax.annotation.Nullable;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -436,6 +438,7 @@ final class HdBattleProp {
    */
   void queue(final Model124 model, final boolean useScissor, final Rect4i scissor, final Vector3f drawPointWorld, final Vector3f gripWorld) {
     if(this.twoPart) {
+      this.lastQueued = null;
       if(!this.twoPartFrame(model)) {
         return;
       }
@@ -462,7 +465,64 @@ final class HdBattleProp {
     if(useScissor) {
       queued.scissor(scissor);
     }
+    this.lastQueued = queued;
     this.frames++;
+  }
+
+  /** The entry the latest queue call put in the render queue (smooth battles: replaced each tick, only valid for the tick that queued it) */
+  private legend.core.renderer.QueuedModelStandard lastQueued;
+  private final MV blendRoot = new MV();
+
+  /** Smooth battles: the world transform the latest queue call drew this prop with. Valid until the next queue call. */
+  Matrix4f drawnWorld() {
+    return this.world;
+  }
+
+  /** Smooth battles: true for a two-part bow, whose placement follows the holding hand and whose string is rebuilt for every drawn frame (see {@link #blendBow}, {@link #blendString}) */
+  boolean canBlendTwoPart() {
+    return this.twoPart;
+  }
+
+  /** Smooth battles: whether the latest queue call drew this prop (a bow whose limb frame could not be built is not drawn) */
+  boolean queuedThisTick() {
+    return this.lastQueued != null;
+  }
+
+  /** Smooth battles, bows: places the entry the tick queued at a blended world transform and re-lights it from the blended body root */
+  void blendBow(final Matrix4f blendedWorld, final Matrix4f blendedRoot) {
+    if(this.lastQueued == null) {
+      return;
+    }
+
+    this.world.set(blendedWorld);
+    this.lastQueued.blendTransform(blendedWorld);
+    this.blendRoot.set(blendedRoot);
+    this.blendRoot.transfer.set(blendedRoot.m30(), blendedRoot.m31(), blendedRoot.m32());
+    this.lastQueued.relight(this.blendRoot);
+  }
+
+  /** Smooth battles, bows: rebuilds the string for a drawn frame from where the drawing hand is now (world space, or null), in the bow's current world transform. Giving the tick's own values gives the tick's own string. */
+  void blendString(@Nullable final Vector3f drawPointWorld) {
+    if(this.lastQueued != null && this.stringMesh != null) {
+      this.updateString(drawPointWorld);
+    }
+  }
+
+  /** True if this prop is one rigid piece, which is the only kind whose placement can be blended (a bow string is rewritten every tick) */
+  boolean canBlend() {
+    return !this.twoPart && this.stringMesh == null;
+  }
+
+  /** Smooth battles: moves the entry that was queued for this tick to a blended world transform, and re-lights it from the blended body root. */
+  void blendQueued(final Matrix4f blendedWorld, final Matrix4f blendedRoot) {
+    if(this.lastQueued == null) {
+      return;
+    }
+
+    this.lastQueued.blendTransform(blendedWorld);
+    this.blendRoot.set(blendedRoot);
+    this.blendRoot.transfer.set(blendedRoot.m30(), blendedRoot.m31(), blendedRoot.m32());
+    legend.game.combat.trellis.HdLighting.relightRigidProp(this.lastQueued, blendedWorld, this.blendRoot, this.propRotation);
   }
 
   private static float smooth(final float v, final float a, final float b) {

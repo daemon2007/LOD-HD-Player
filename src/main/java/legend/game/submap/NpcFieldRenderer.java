@@ -37,7 +37,7 @@ import static legend.game.Graphics.GsGetLw;
 final class NpcFieldRenderer {
   private static final int CLIP_CACHE_LIMIT = 256;
   private static final Logger LOGGER = LogManager.getLogger(NpcFieldRenderer.class);
-  private record ClipKey(String modelSha, String clipSha, Map<String, Integer> drivers) { }
+  private record ClipKey(String modelSha, String clipSha, Map<String, Integer> drivers, Map<String, String> missing) { }
 
   private final Map<String, NpcFieldBinding> assets = new HashMap<>();
   private final Map<SubmapObject210, Instance> instances = new IdentityHashMap<>();
@@ -120,7 +120,7 @@ final class NpcFieldRenderer {
   private NpcClipClassifier.ClipClass classify(final NpcFieldBinding binding, final TmdAnimationFile clip) {
     if(clip.sourceHash().isEmpty()) return NpcClipClassifier.ClipClass.GESTURE_OR_STORY;
     final var profile = binding.profile;
-    final var key = new ClipKey(profile.modelSha(), clip.sourceHash(), profile.drivers());
+    final var key = new ClipKey(profile.modelSha(), clip.sourceHash(), profile.drivers(), profile.missing());
     final var result = this.clips.computeIfAbsent(key, ignored -> NpcClipClassifier.classify(profile, clip));
     if(this.clips.size() > CLIP_CACHE_LIMIT) this.clips.remove(this.clips.keySet().iterator().next());
     return result;
@@ -200,12 +200,13 @@ final class NpcFieldRenderer {
       this.source = source;
       this.draw = new NpcFieldDraw(asset.profile);
       TmdAnimationFile reference = null;
-      for(int slot = 0; slot < source.animations.size(); slot++) {
-        final var clip = owned(source, index, slot);
-        if(clip != null && asset.profile.referenceClipSha().equals(clip.sourceHash())) {
-          reference = clip;
-          break;
+      // The primary reference clip wins when the actor carries it; otherwise the first extra verified one it carries.
+      for(final var wanted : asset.profile.references()) {
+        for(int slot = 0; slot < source.animations.size() && reference == null; slot++) {
+          final var clip = owned(source, index, slot);
+          if(clip != null && wanted.clipSha().equals(clip.sourceHash())) reference = clip;
         }
+        if(reference != null) break;
       }
       if(reference == null) throw new IOException("Missing owned NPC reference animation");
       final var bind = asset.bindActor(model, reference);

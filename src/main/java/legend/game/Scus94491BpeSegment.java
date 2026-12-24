@@ -9,8 +9,11 @@ import legend.core.memory.Method;
 import legend.core.memory.types.IntRef;
 import legend.core.platform.input.InputKey;
 import legend.core.platform.input.InputMod;
+import legend.core.renderer.BattleFrameRate;
 import legend.game.combat.Battle;
+import legend.game.inventory.WhichMenu;
 import legend.game.combat.environment.BattlePreloadedEntities_18cb0;
+import legend.game.modding.coremod.CoreMod;
 import legend.game.modding.events.RenderEvent;
 import legend.game.modding.events.inventory.ScriptFlags1ChangedEvent;
 import legend.game.modding.events.inventory.ScriptFlags2ChangedEvent;
@@ -43,6 +46,7 @@ import java.util.Arrays;
 import java.util.List;
 
 import static legend.core.GameEngine.AUDIO_THREAD;
+import static legend.core.GameEngine.CONFIG;
 import static legend.core.GameEngine.DISCORD;
 import static legend.core.GameEngine.EVENTS;
 import static legend.core.GameEngine.GPU;
@@ -77,6 +81,7 @@ import static legend.game.Menus.deallocateRenderables;
 import static legend.game.Menus.loadAndRenderMenus;
 import static legend.game.Menus.renderUi;
 import static legend.game.Menus.uploadRenderables;
+import static legend.game.Menus.whichMenu_800bdc38;
 import static legend.game.Models.loadModelAndAnimation;
 import static legend.game.SItem.addGold;
 import static legend.game.SItem.giveEquipment;
@@ -151,7 +156,11 @@ public final class Scus94491BpeSegment {
 
     final int frames = Math.max(1, vsyncMode_8007a3b8);
     final int hz = 60 / frames * Config.getGameSpeedMultiplier();
-    RENDERER.window().setFpsLimit(hz);
+    // The game always runs at hz, but it can be drawn several times per tick (60 FPS (Experimental) from the launcher, off by default)
+    final int framesPerTick = shouldInterpolateBattle() ? BattleFrameRate.CONFIGURED.framesPerTick(hz) : 1;
+    final int fps = hz * framesPerTick;
+    RENDERER.interpolateTick(framesPerTick, fps);
+    RENDERER.window().setFpsLimit(fps, framesPerTick);
     PLATFORM.setInputTickRate(hz);
 
     loadQueuedOverlay();
@@ -204,6 +213,16 @@ public final class Scus94491BpeSegment {
     GPU.endFrame();
 
     DISCORD.tick();
+  }
+
+  /** Only battles are drawn more often than they tick. Menus, paused games and other game speeds are always drawn exactly as the game ticks. */
+  private static boolean shouldInterpolateBattle() {
+    return
+      currentEngineState_8004dd04 instanceof Battle &&
+      whichMenu_800bdc38 == WhichMenu.NONE_0 &&
+      Config.getGameSpeedMultiplier() == 1 &&
+      RENDERER.canInterpolate() &&
+      BattleFrameRate.CONFIGURED != BattleFrameRate.FPS_20;
   }
 
   public static void bindRendererEvents() {

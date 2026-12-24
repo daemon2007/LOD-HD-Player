@@ -392,6 +392,19 @@ class NpcReplacementTest {
     return catalog;
   }
 
+  /** Owner decision 2026-12-22: the big man (g73) is not included, and neither is the mop girl (g432): no rule and no package pin. */
+  @Test void shippedCatalogLeavesTheBigManG73Original() throws IOException {
+    try(final var in = legend.game.release.ReleaseRuntime.class.getResourceAsStream("release-catalog-v1.json")) {
+      final var catalog = com.google.gson.JsonParser.parseString(new String(in.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
+      final var rules = BuiltInNpcs.read(this.state, catalog).rules();
+      assertTrue(rules.stream().noneMatch(rule -> "villager-g73".equals(rule.packageId())), "g73 must not be a built-in appearance");
+      assertEquals(25, rules.size());
+      for(final String name : catalog.getAsJsonObject("assets").keySet()) {
+        assertTrue(!name.contains("villager-g73") && !name.contains("villager-g432"), "no big man or mop girl package in the release: " + name);
+      }
+    }
+  }
+
   @Test void shippedCatalogDeclaresTheThreeFarmers() throws IOException {
     try(final var in = legend.game.release.ReleaseRuntime.class.getResourceAsStream("release-catalog-v1.json")) {
       final var catalog = com.google.gson.JsonParser.parseString(new String(in.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();

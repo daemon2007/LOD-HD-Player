@@ -305,9 +305,41 @@ public final class FieldPartyRigSkin {
       output[o]=px;output[o+1]=py;output[o+2]=pz;output[o+4]=vx/length;output[o+5]=vy/length;output[o+6]=vz/length;
     }
   }
+  /** Smooth battles: copies the final joint palette of the latest apply() (21 floats per joint, the layout of applyPalette) so that it can be blended with the next tick's. */
+  public void capturePalette(final float[] out){
+    for(int j=0;j<joints;j++){System.arraycopy(affines[j],0,out,j*21,12);System.arraycopy(normals[j],0,out,j*21+12,9);}
+  }
+  /** Smooth battles: skins from a palette exactly like applyPalette, but leaves this rig's own pose (joint affines and positions) untouched, so blending between ticks cannot disturb the tick's own state. */
+  public void skinPalette(final float[] p,final float[] output){
+    if(output.length!=source.length||p.length<joints*21)throw new IllegalArgumentException("Wrong output");
+    skinVertices(p,source,influences,weights,count,output);
+  }
+  /** The skinning kernel of {@link #skinPalette}: position and normal of every vertex from a 21-floats-per-joint palette. Static so that the graphics card path can be tested against the very code the game runs. */
+  public static void skinVertices(final float[] p,final float[] source,final int[] influences,final float[] weights,final int count,final float[] output){
+    for(int i=0;i<count;i++){
+      int o=i*16;float x=source[o],y=source[o+1],z=source[o+2],nx=source[o+4],ny=source[o+5],nz=source[o+6];float px=0,py=0,pz=0,vx=0,vy=0,vz=0;
+      for(int k=0;k<4;k++){float w=weights[i*4+k];if(w==0)continue;int a=influences[i*4+k]*21;
+        px+=w*(p[a]*x+p[a+1]*y+p[a+2]*z+p[a+3]);py+=w*(p[a+4]*x+p[a+5]*y+p[a+6]*z+p[a+7]);pz+=w*(p[a+8]*x+p[a+9]*y+p[a+10]*z+p[a+11]);
+        vx+=w*(p[a+12]*nx+p[a+13]*ny+p[a+14]*nz);vy+=w*(p[a+15]*nx+p[a+16]*ny+p[a+17]*nz);vz+=w*(p[a+18]*nx+p[a+19]*ny+p[a+20]*nz);}
+      float length=(float)Math.sqrt(vx*vx+vy*vy+vz*vz);if(!Float.isFinite(px)||!Float.isFinite(py)||!Float.isFinite(pz)||!Float.isFinite(length)||length<1e-9)throw new IllegalArgumentException("Invalid blended palette");
+      output[o]=px;output[o+1]=py;output[o+2]=pz;output[o+4]=vx/length;output[o+5]=vy/length;output[o+6]=vz/length;
+    }
+  }
   public void apply(Model124 model,float[] output){
     this.apply(model, output, null);
   }
+  /** Graphics card skinning: true if the pose can be solved without skinning the mesh on the CPU (no dual quaternions, no Studio root shift that needs the skinned vertices) */
+  public boolean canSolveOnly(){return dualQuaternion==null&&!studioShiftActive;}
+  /** Graphics card skinning: exactly the pose solving of {@link #apply} (first pass and the reach second pass), without touching any vertices. Read the result with {@link #capturePalette}. */
+  public void solve(final Model124 model){
+    int parts=model.modelParts_00.length;
+    boolean knownLayout=nativeParts==0?(parts==15||parts==16||parts==17||parts==18||parts==22||parts==23||parts==25||parts==27||parts==28||parts==29):parts==nativeParts;
+    if(!knownLayout||!canSolveOnly())throw new IllegalArgumentException("Wrong native layout, or a rig that needs the CPU result");
+    solvePose(model,null,null);
+    if(reach!=null){var extra=reach.solve(this,model);if(extra!=null)solvePose(model,extra,null);}
+  }
+  /** Graphics card skinning: a copy of the rest-pose vertices (16 floats each, position at 0 and normal at 4) the palette is applied to */
+  public float[] sourceCopy(){return source.clone();}
 
   /** Draw-only NPC override. The ordinary apply path never creates or applies one. */
   public record NpcPose(Matrix3f[] mappings, Vector3fc hips, float alpha, float floorY, int[] leftPlant, int[] rightPlant) { }
@@ -350,8 +382,11 @@ public final class FieldPartyRigSkin {
     int parts=model.modelParts_00.length;
     boolean knownLayout=nativeParts==0?(parts==15||parts==16||parts==17||parts==18||parts==22||parts==23||parts==25||parts==27||parts==28||parts==29):parts==nativeParts;
     if(!knownLayout||output.length!=source.length)throw new IllegalArgumentException("Wrong native layout/output");
+    final long profileSolve=legend.core.renderer.BattleProfile.start();
     solvePose(model,null,npc);
     if(reach!=null){var extra=reach.solve(this,model);if(extra!=null)solvePose(model,extra,npc);}
+    legend.core.renderer.BattleProfile.add(legend.core.renderer.BattleProfile.SOLVE,profileSolve);
+    final long profileSkin=legend.core.renderer.BattleProfile.start();
     if(dualQuaternion!=null){dualQuaternion.prepare(affines,scale);dualQuaternion.apply(source,influences,weights,scale,output);return;}
     float posedMaxY=Float.NEGATIVE_INFINITY;
     for(int i=0;i<count;i++){
@@ -361,6 +396,7 @@ public final class FieldPartyRigSkin {
       output[o]=px;output[o+1]=py;output[o+2]=pz;output[o+4]=vx/length;output[o+5]=vy/length;output[o+6]=vz/length;
       if(studioShiftActive&&studioGround&&py>posedMaxY)posedMaxY=py;
     }
+    legend.core.renderer.BattleProfile.add(legend.core.renderer.BattleProfile.SKIN,profileSkin);
     if(studioShiftActive&&studioGround&&Float.isFinite(posedMaxY)){
       float restFloorNative=(-restMinYStudio+pivots[rootJoint].y)*scale+rootTarget.y;
       float dy=restFloorNative-posedMaxY;

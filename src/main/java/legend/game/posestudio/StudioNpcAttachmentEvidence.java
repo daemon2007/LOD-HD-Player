@@ -59,6 +59,79 @@ final class StudioNpcAttachmentEvidence {
     }).max().orElseThrow();
   }
 
+  /** Worst residual of one role for the confirmed-by-inspection route, and what each clip contributed. */
+  record Inspected(double worst, List<Residual> perClip) { }
+
+  /**
+   * Inspection-route measurement: every clip (fit and held-out) is checked against one pivot pooled over the fit
+   * clips, and the fit clips are also checked against their own pool. Unlike {@link #measure} it accepts any list of at
+   * least two distinct clips in total, with or without a held-out clip. The automatic route does not use it.
+   */
+  static Inspected inspect(final int parent, final int child, final double height,
+                           final List<StudioNativeReference.NativeClip> fit,
+                           final List<StudioNativeReference.NativeClip> heldOut) {
+    if(parent < 0 || child < 0 || parent == child || !Double.isFinite(height) || height <= 0
+      || fit.isEmpty() || fit.size() + heldOut.size() < 2) {
+      throw new IllegalArgumentException("NPC inspection requires separate drivers, a positive body height, and two motions");
+    }
+    final var seen = new ArrayList<short[][][]>();
+    final var samples = new ArrayList<Vector3d>();
+    final var fitOffsets = new ArrayList<List<Vector3d>>();
+    for(final var clip : fit) {
+      final var offsets = offsets(clip, parent, child, seen);
+      fitOffsets.add(offsets);
+      samples.addAll(offsets);
+    }
+    final var pivot = pivot(samples);
+    final var results = new ArrayList<Residual>();
+    double worst = 0;
+    for(int i = 0; i < fit.size(); i++) {
+      final double p90 = p90(fitOffsets.get(i), pivot, height);
+      results.add(new Residual(fit.get(i).slot, p90));
+      worst = Math.max(worst, p90);
+    }
+    for(final var clip : heldOut) {
+      final double p90 = p90(offsets(clip, parent, child, seen), pivot, height);
+      results.add(new Residual(clip.slot, p90));
+      worst = Math.max(worst, p90);
+    }
+    return new Inspected(worst, List.copyOf(results));
+  }
+
+  private static double p90(final List<Vector3d> offsets, final Vector3d pivot, final double height) {
+    final double[] errors = offsets.stream().mapToDouble(offset -> pivot.distance(offset) / height).sorted().toArray();
+    final double value = errors[(int)Math.ceil(errors.length * 0.90) - 1];
+    if(!Double.isFinite(value)) throw new IllegalArgumentException("Non-finite NPC attachment residual");
+    return value;
+  }
+
+  /** One clip's view of a link: slide about its own median, change in link length, and distance from the pooled pivot. */
+  record Diagnostic(int slot, int keys, double ownSlide, double lengthSpread, double pooled) { }
+
+  /** Read-only investigation of how a single link moves in each clip. Not used to accept anything. */
+  static List<Diagnostic> diagnose(final int parent, final int child, final double height,
+                                   final List<StudioNativeReference.NativeClip> clips) {
+    final var seen = new ArrayList<short[][][]>();
+    final var all = new ArrayList<Vector3d>();
+    final var perClip = new ArrayList<List<Vector3d>>();
+    for(final var clip : clips) {
+      final var offsets = offsets(clip, parent, child, seen);
+      perClip.add(offsets);
+      all.addAll(offsets);
+    }
+    final var pooled = pivot(all);
+    final var out = new ArrayList<Diagnostic>();
+    for(int i = 0; i < clips.size(); i++) {
+      final var offsets = perClip.get(i);
+      final double[] lengths = offsets.stream().mapToDouble(Vector3d::length).toArray();
+      final double typical = median(lengths.clone());
+      final double[] spread = Arrays.stream(lengths).map(v -> Math.abs(v - typical) / height).sorted().toArray();
+      out.add(new Diagnostic(clips.get(i).slot, offsets.size(), p90(offsets, pivot(offsets), height),
+        spread[(int)Math.ceil(spread.length * 0.90) - 1], p90(offsets, pooled, height)));
+    }
+    return List.copyOf(out);
+  }
+
   private static Vector3d pivot(final List<Vector3d> samples) {
     return new Vector3d(median(samples.stream().mapToDouble(v -> v.x).toArray()),
       median(samples.stream().mapToDouble(v -> v.y).toArray()),

@@ -37,12 +37,35 @@ final class StudioNpcAnalyzer {
   }
 
   record Result(Outcome outcome, Assignment proposal, Assignment runnerUp, List<String> reasons,
-                Map<String, List<StudioNpcAttachmentEvidence.Residual>> heldOutResiduals) {
+                Map<String, List<StudioNpcAttachmentEvidence.Residual>> heldOutResiduals,
+                NpcAnalysisProfile.Inspection inspection) {
     Result {
       reasons = List.copyOf(reasons);
       heldOutResiduals = java.util.Collections.unmodifiableMap(new TreeMap<>(heldOutResiduals));
     }
+
+    /** A result of the automatic or manually confirmed routes, which carry no inspection record. */
+    Result(final Outcome outcome, final Assignment proposal, final Assignment runnerUp, final List<String> reasons,
+           final Map<String, List<StudioNpcAttachmentEvidence.Residual>> heldOutResiduals) {
+      this(outcome, proposal, runnerUp, reasons, heldOutResiduals, null);
+    }
   }
+
+  /**
+   * Hard ceiling on any attachment residual (p90 over body height) for the confirmed-by-inspection route. The 0.03
+   * limit of the automatic route is unchanged; this one is deliberately separate and not settable by a caller.
+   */
+  static final double INSPECTED_MAX_RESIDUAL = 0.08;
+  /** Leg-pivot slack (over body height) for declared maps: the grey-robe woman's leg pivot sits 0.023H above the hip pivot. */
+  static final double DECLARED_LEG_SLACK = 0.03;
+  /**
+   * An extra reference pose may differ from the primary one by at most this turn at any driver, in degrees. From the
+   * cloaked soldier (g44): its other standing clips sit 34 to 40 degrees and 0.10 to 0.11H from the first one; every
+   * pose of its lying or crouching clips is 94 to 146 degrees and 0.2 to 0.5H away.
+   */
+  static final double EXTRA_REFERENCE_MAX_TURN_DEGREES = 45;
+  /** ... and by at most this shift of any driver's origin, over body height. */
+  static final double EXTRA_REFERENCE_MAX_SHIFT = 0.12;
 
   private StudioNpcAnalyzer() { }
 
@@ -55,7 +78,22 @@ final class StudioNpcAnalyzer {
   static Result analyze(final double[][][] vertices, final List<StudioNativeReference.NativeClip> fit,
                         final List<StudioNativeReference.NativeClip> heldOut, final int referenceKey,
                         final boolean leftPositiveX, final boolean sideVerified, final Map<String, Integer> manualDrivers) {
-    if(vertices.length < ROLES.length || vertices.length > 32 || fit.size() < 2 || heldOut.isEmpty()) {
+    return analyze(vertices, fit, heldOut, referenceKey, leftPositiveX, sideVerified, manualDrivers, Map.of());
+  }
+
+  /**
+   * As above, for a body that may have fewer than fifteen parts. {@code missingRoles} (role to carrier) is honoured only
+   * together with an explicit part map: a gap is declared by a person or agent, never searched for or guessed.
+   */
+  static Result analyze(final double[][][] vertices, final List<StudioNativeReference.NativeClip> fit,
+                        final List<StudioNativeReference.NativeClip> heldOut, final int referenceKey,
+                        final boolean leftPositiveX, final boolean sideVerified, final Map<String, Integer> manualDrivers,
+                        final Map<String, String> missingRoles) {
+    final Map<String, String> missing = missingRoles == null ? Map.of() : missingRoles;
+    if(!missing.isEmpty() && (manualDrivers == null || !NpcAnalysisProfile.validMissingRoles(missing))) {
+      return abstain("Missing roles must be declared validly together with an explicit part map");
+    }
+    if(vertices.length < ROLES.length - missing.size() || vertices.length > 32 || fit.size() < 2 || heldOut.isEmpty()) {
       return abstain("A complete biped requires separate drivers and independent motions");
     }
     final var reference = fit.getFirst();
@@ -83,11 +121,13 @@ final class StudioNpcAnalyzer {
     if(!Double.isFinite(height) || height <= 0) return abstain("No measurable native body height");
 
     final var search = new Search(origins, surfaces, height, fit, leftPositiveX);
+    // Only a body that declares missing roles gets the slack; a plain manual map keeps the strict original test.
+    if(!missing.isEmpty()) search.slack = DECLARED_LEG_SLACK * height;
     try {
       if(manualDrivers == null) {
         search.visit(0, 0, 0);
       } else {
-        search.best = search.checkManual(manualDrivers);
+        search.best = search.checkManual(manualDrivers, missing);
       }
       if(search.exhausted) return abstain("Anatomical assignment search exceeded its bound");
       if(search.best == null) return abstain("No complete supported biped assignment");
@@ -103,12 +143,14 @@ final class StudioNpcAnalyzer {
       } else if(search.second == null || search.second.cost() - search.best.cost() < MIN_MARGIN) {
         reasons.add("Runner-up does not establish the required assignment margin");
       }
-      if(vertices.length != ROLES.length) reasons.add("Confirm retention of each unassigned part");
+      if(vertices.length != ROLES.length - missing.size()) reasons.add("Confirm retention of each unassigned part");
       final var residuals = new TreeMap<String, List<StudioNpcAttachmentEvidence.Residual>>();
       boolean failedResidual = false;
       for(int role = 1; role < ROLES.length; role++) {
         final int parent = search.best.drivers().get(ROLES[PARENT[role]]);
         final int child = search.best.drivers().get(ROLES[role]);
+        // A role a carrier stands in for is the same native part as its parent: nothing to measure.
+        if(parent == child) continue;
         final var values = StudioNpcAttachmentEvidence.measure(parent, child, height, fit, heldOut);
         residuals.put(ROLES[role], values);
         if(values.stream().anyMatch(v -> v.p90OverHeight() > StudioNpcAttachmentEvidence.MAX_AUTOMATIC_RESIDUAL)
@@ -125,11 +167,196 @@ final class StudioNpcAnalyzer {
     }
   }
 
+  /**
+   * The confirmed-by-inspection route. A person or agent supplies the complete part map (and, for a body with fewer
+   * than fifteen parts, the roles it lacks with their carriers). The map must still pass the plausibility, uniqueness
+   * and articulation checks, and every attachment is measured over all clips against {@link #INSPECTED_MAX_RESIDUAL}.
+   * Residuals above the automatic 0.03H are recorded, not refused. It never returns AUTOMATIC, and two clips with no
+   * held-out clip are enough: the profile then records that no held-out clip existed.
+   */
+  static Result analyzeInspected(final double[][][] vertices, final List<StudioNativeReference.NativeClip> fit,
+                                 final List<StudioNativeReference.NativeClip> heldOut, final int referenceKey,
+                                 final boolean leftPositiveX, final Map<String, Integer> drivers,
+                                 final Map<String, String> missingRoles) {
+    final Map<String, String> missing = missingRoles == null ? Map.of() : missingRoles;
+    if(drivers == null || !NpcAnalysisProfile.validMissingRoles(missing.isEmpty() ? null : missing)) {
+      return abstain("The part map or the declared missing roles are not valid");
+    }
+    if(vertices.length < ROLES.length - missing.size() || vertices.length > 32 || fit.isEmpty()
+      || fit.size() + heldOut.size() < 2) {
+      return abstain("Inspection needs a complete part map and at least two distinct clips");
+    }
+    final var reference = fit.getFirst();
+    if(referenceKey < 0 || referenceKey >= reference.keyCount() || reference.partCount != vertices.length) {
+      return abstain("Invalid native reference pose");
+    }
+    final var all = new java.util.ArrayList<>(fit);
+    all.addAll(heldOut);
+    final var origins = new Vector3d[vertices.length];
+    final var surfaces = new Vector3d[vertices.length][];
+    final short[][] pose = reference.poses[referenceKey];
+    double high = Double.NEGATIVE_INFINITY;
+    double low = Double.POSITIVE_INFINITY;
+    for(int part = 0; part < vertices.length; part++) {
+      final short[] transform = pose[part];
+      final var origin = origins[part] = new Vector3d(transform[3], transform[4], transform[5]);
+      final var rotation = rotation(transform);
+      surfaces[part] = Arrays.stream(vertices[part])
+        .map(v -> rotation.transform(new Vector3d(v[0], v[1], v[2])).add(origin))
+        .toArray(Vector3d[]::new);
+      for(final var vertex : surfaces[part]) {
+        high = Math.max(high, vertex.y);
+        low = Math.min(low, vertex.y);
+      }
+    }
+    final double height = high - low;
+    if(!Double.isFinite(height) || height <= 0) return abstain("No measurable native body height");
+
+    final var search = new Search(origins, surfaces, height, all, leftPositiveX);
+    search.slack = DECLARED_LEG_SLACK * height;
+    try {
+      final var assignment = search.checkManual(drivers, missing);
+      if(assignment == null) return abstain("The supplied part map is not a plausible, complete biped assignment: " + search.refusal);
+      if(!moves(assignment, all, 10, 13) || !moves(assignment, all, 4, 7)) {
+        return abstain("Independent upper and lower limb articulation is insufficient");
+      }
+      // The toes only show which way the body faces when the original has feet of its own.
+      final boolean ownFeet = !missing.containsKey("LeftFoot") && !missing.containsKey("RightFoot");
+      final int toe = ownFeet ? toeForwardSign(vertices, all, assignment) : 0;
+      if(toe != 0 && (toe < 0) != leftPositiveX) return abstain("The stated left side contradicts the direction of the feet");
+
+      final var reasons = new java.util.ArrayList<String>();
+      reasons.add("Confirmed by inspection: part map supplied explicitly");
+      if(heldOut.isEmpty()) reasons.add("No held-out clip existed");
+      if(vertices.length != ROLES.length - missing.size()) reasons.add("Confirm retention of each unassigned part");
+      final var residuals = new TreeMap<String, List<StudioNpcAttachmentEvidence.Residual>>();
+      final var worstByRole = new TreeMap<String, Integer>();
+      double worst = 0;
+      final var failures = new java.util.ArrayList<String>();
+      for(int role = 1; role < ROLES.length; role++) {
+        final int parent = assignment.drivers().get(ROLES[PARENT[role]]);
+        final int child = assignment.drivers().get(ROLES[role]);
+        if(parent == child) continue;
+        final var inspected = StudioNpcAttachmentEvidence.inspect(parent, child, height, fit, heldOut);
+        residuals.put(ROLES[role], inspected.perClip());
+        worstByRole.put(ROLES[role], ppm(inspected.worst()));
+        if(inspected.worst() > worst) {
+          worst = inspected.worst();
+        }
+        if(inspected.worst() > INSPECTED_MAX_RESIDUAL) {
+          failures.add("Attachment residual " + inspected.worst() + "H for " + ROLES[role] + " exceeds the inspection limit "
+            + INSPECTED_MAX_RESIDUAL + "H");
+          continue;
+        }
+        if(inspected.worst() > StudioNpcAttachmentEvidence.MAX_AUTOMATIC_RESIDUAL) {
+          reasons.add("Attachment residual " + inspected.worst() + "H for " + ROLES[role] + " is above the automatic 0.03H");
+        }
+      }
+      if(search.bilateralMismatch(assignment) > 0.20) reasons.add("Bilateral link length mismatch exceeds 20%");
+      if(!failures.isEmpty()) return new Result(Outcome.ABSTAIN, assignment, null, failures, residuals, null);
+      final var evidence = new NpcAnalysisProfile.Inspection(NpcAnalysisProfile.INSPECTION_ROUTE, ppm(INSPECTED_MAX_RESIDUAL),
+        ppm(worst), all.size(), !heldOut.isEmpty(), worstByRole);
+      return new Result(Outcome.MANUAL_CONFIRMATION, assignment, null, reasons, residuals, evidence);
+    } catch(final IllegalArgumentException invalidEvidence) {
+      return abstain(invalidEvidence.getMessage());
+    }
+  }
+
+  /** Millionths of the body height, rounded up so that a recorded value never understates the measurement. */
+  static int ppm(final double fraction) {
+    return (int)Math.ceil(fraction * 1_000_000 - 1e-6);
+  }
+
+  /** Native part origins and surfaces in the reference pose, ready for a search or a read-only inspection. */
+  static Search prepare(final double[][][] vertices, final List<StudioNativeReference.NativeClip> clips,
+                        final int referenceKey, final boolean leftPositiveX) {
+    final var reference = clips.getFirst();
+    final var origins = new Vector3d[vertices.length];
+    final var surfaces = new Vector3d[vertices.length][];
+    final short[][] pose = reference.poses[referenceKey];
+    for(int part = 0; part < vertices.length; part++) {
+      final short[] transform = pose[part];
+      final var origin = origins[part] = new Vector3d(transform[3], transform[4], transform[5]);
+      final var rotation = rotation(transform);
+      surfaces[part] = Arrays.stream(vertices[part])
+        .map(v -> rotation.transform(new Vector3d(v[0], v[1], v[2])).add(origin))
+        .toArray(Vector3d[]::new);
+    }
+    return new Search(origins, surfaces, height(vertices, pose), clips, leftPositiveX);
+  }
+
+  /**
+   * Whether another clip is a verified reference for the same body: same part count, an upright pose with both feet
+   * below the hips, and every driver within limits of the primary reference pose. Returns a reason when it is not.
+   */
+  static String checkExtraReference(final StudioNativeReference.NativeClip primary, final int primaryKey,
+                                    final StudioNativeReference.NativeClip extra, final int extraKey,
+                                    final Map<String, Integer> drivers, final Map<String, String> missingRoles,
+                                    final double[][][] vertices) {
+    if(extra.bpe || extra.partCount != primary.partCount || extra.partCount != vertices.length
+      || extra.poses == null || extraKey < 0 || extraKey >= extra.keyCount()
+      || primaryKey < 0 || primaryKey >= primary.keyCount()) {
+      return "Extra reference clip does not match the body";
+    }
+    final var missing = missingRoles == null ? Map.<String, String>of() : missingRoles;
+    final var carriers = new NpcCarrierLookup(missing, drivers);
+    final short[][] a = primary.poses[primaryKey];
+    final short[][] b = extra.poses[extraKey];
+    final double height = height(vertices, a);
+    if(!(height > 0)) return "No measurable native body height";
+    final int hips = carriers.part("Hips");
+    final int neck = carriers.part("Neck");
+    if(!(b[neck][4] < b[hips][4]) || !(b[carriers.part("LeftFoot")][4] > b[hips][4])
+      || !(b[carriers.part("RightFoot")][4] > b[hips][4])) {
+      return "Extra reference pose is not upright with both feet below the hips";
+    }
+    for(final var entry : drivers.entrySet()) {
+      final int part = entry.getValue();
+      final double turn = Math.toDegrees(rotationAngle(rotation(a[part]), rotation(b[part])));
+      final double shift = Math.sqrt(Math.pow(a[part][3] - b[part][3], 2) + Math.pow(a[part][4] - b[part][4], 2)
+        + Math.pow(a[part][5] - b[part][5], 2)) / height;
+      if(turn > EXTRA_REFERENCE_MAX_TURN_DEGREES || shift > EXTRA_REFERENCE_MAX_SHIFT) {
+        return "Extra reference pose differs from the primary one at " + entry.getKey() + " (turn " + turn + " degrees, shift "
+          + shift + "H)";
+      }
+    }
+    return null;
+  }
+
+  private record NpcCarrierLookup(Map<String, String> missing, Map<String, Integer> drivers) {
+    int part(final String role) {
+      String current = role;
+      for(int i = 0; i < 3 && this.missing.containsKey(current); i++) current = this.missing.get(current);
+      return this.drivers.get(current);
+    }
+  }
+
+  static double rotationAngle(final Matrix3d first, final Matrix3d second) {
+    final var delta = new Matrix3d(first).transpose().mul(second);
+    final double cos = Math.max(-1, Math.min(1, (delta.m00 + delta.m11 + delta.m22 - 1) / 2));
+    return Math.acos(cos);
+  }
+
+  /** Body height as the analyzer measures it: the vertical extent of every part in the given pose. */
+  static double height(final double[][][] vertices, final short[][] pose) {
+    double high = Double.NEGATIVE_INFINITY;
+    double low = Double.POSITIVE_INFINITY;
+    for(int part = 0; part < vertices.length; part++) {
+      final var rotation = rotation(pose[part]);
+      for(final double[] v : vertices[part]) {
+        final double y = rotation.transform(new Vector3d(v[0], v[1], v[2])).y + pose[part][4];
+        high = Math.max(high, y);
+        low = Math.min(low, y);
+      }
+    }
+    return high - low;
+  }
+
   private static Result abstain(final String reason) {
     return new Result(Outcome.ABSTAIN, null, null, List.of(reason), Map.of());
   }
 
-  private static Matrix3d rotation(final short[] transform) {
+  static Matrix3d rotation(final short[] transform) {
     final double unit = StudioNpcAttachmentEvidence.RADIANS_PER_UNIT;
     return new Matrix3d().rotationZYX(transform[2] * unit, transform[1] * unit, transform[0] * unit);
   }
@@ -197,6 +424,8 @@ final class StudioNpcAnalyzer {
     final Link[][] links;
     final double[][] minimum;
     final int[] chosen = new int[ROLES.length];
+    /** How far above its parent's origin a leg section's origin may sit and still be plausible. Zero unless set. */
+    double slack;
     int visited;
     boolean exhausted;
     Assignment best;
@@ -293,7 +522,9 @@ final class StudioNpcAnalyzer {
       final int sign = ROLES[role].startsWith("Left") ? this.side : -this.side;
       final double lateral = sign * (to.x - this.origins[this.chosen[0]].x);
       if(lateral < 0.01 * this.height) return false;
-      if(role < 9) return to.y > from.y;
+      // Zero slack (the automatic and plain manual routes) is the original strict test. A body whose map a person
+      // declared, such as a robe with a leg pivot just above the hip pivot, gets a little slack.
+      if(role < 9) return to.y > from.y - this.slack;
       // The reference is an upright, relaxed pose. The shoulder may sit above
       // the torso pivot, while the elbow and wrist must extend below it.
       return role == 9 || role == 12 || to.y >= from.y - 0.01 * this.height;
@@ -309,31 +540,62 @@ final class StudioNpcAnalyzer {
     }
 
     Assignment checkManual(final Map<String, Integer> drivers) {
-      if(!NpcAnalysisProfile.ROLES.equals(drivers.keySet())) return null;
+      return this.checkManual(drivers, Map.of());
+    }
+
+    /**
+     * Check a complete part map. A role the body lacks is declared in {@code missing} with its carrier and has no entry
+     * in {@code drivers}; it moves with the carrier's part and is not checked for plausibility on its own.
+     */
+    Assignment checkManual(final Map<String, Integer> drivers, final Map<String, String> missing) {
+      final var expected = new java.util.HashSet<>(NpcAnalysisProfile.ROLES);
+      expected.removeAll(missing.keySet());
+      this.refusal = null;
+      if(!expected.equals(drivers.keySet())) return this.refuse("The part map does not name exactly the roles the body has");
       int used = 0;
       for(int role = 0; role < ROLES.length; role++) {
+        if(missing.containsKey(ROLES[role])) {
+          String carrier = ROLES[role];
+          for(int i = 0; i < 3 && missing.containsKey(carrier); i++) carrier = missing.get(carrier);
+          final Integer part = drivers.get(carrier);
+          if(part == null) return this.refuse("No part for the carrier of " + ROLES[role]);
+          this.chosen[role] = part;
+          continue;
+        }
         final Integer part = drivers.get(ROLES[role]);
         if(part == null || part < 0 || part >= this.origins.length || this.surfaces[part].length == 0
-          || (used & 1 << part) != 0) return null;
+          || (used & 1 << part) != 0) return this.refuse("Part for " + ROLES[role] + " is missing, empty, out of range or repeated");
         this.chosen[role] = part;
         used |= 1 << part;
         if(role == 0) continue;
         final int parent = this.chosen[PARENT[role]];
-        if(!this.plausible(role, parent, part)) return null;
+        if(!this.plausible(role, parent, part)) return this.refuse("Part " + part + " is not a plausible " + ROLES[role]);
       }
       return this.assignment();
+    }
+
+    /** Why the last {@link #checkManual} refused a map, or null. */
+    String refusal;
+
+    private Assignment refuse(final String reason) {
+      this.refusal = reason;
+      return null;
     }
 
     Assignment assignment() {
       final var drivers = new TreeMap<String, Integer>();
       double residual = 0;
       double gap = 0;
+      int links = 0;
       for(int role = 0; role < ROLES.length; role++) {
         drivers.put(ROLES[role], this.chosen[role]);
         if(role == 0) continue;
+        // Only a role that a carrier stands in for shares its parent's part. A full body never does.
+        if(this.chosen[PARENT[role]] == this.chosen[role]) continue;
         final var link = this.link(this.chosen[PARENT[role]], this.chosen[role]);
         residual += link.attachment();
         gap += link.endpoint();
+        links++;
       }
       double bilateral = 0;
       int postureChecksFailed = 0;
@@ -341,6 +603,7 @@ final class StudioNpcAnalyzer {
       for(final int left : new int[] {3, 4, 5, 9, 10, 11}) {
         final double a = this.length(drivers, left);
         final double b = this.length(drivers, left + 3);
+        if(a == 0 && b == 0) continue;
         bilateral += Math.min(1, Math.abs(a - b) / (0.30 * Math.max(a, b)));
         final var l = this.origins[this.chosen[left]];
         final var r = this.origins[this.chosen[left + 3]];
@@ -349,8 +612,8 @@ final class StudioNpcAnalyzer {
         if(Math.abs((l.x + r.x) / 2 - hips.x) > 0.05 * this.height) postureChecksFailed++;
       }
       final int totalVertices = Arrays.stream(this.surfaces).mapToInt(surface -> surface.length).sum();
-      final int assignedVertices = Arrays.stream(this.chosen).map(part -> this.surfaces[part].length).sum();
-      final var features = new Features(residual / (ROLES.length - 1), gap / (ROLES.length - 1),
+      final int assignedVertices = Arrays.stream(this.chosen).distinct().map(part -> this.surfaces[part].length).sum();
+      final var features = new Features(residual / links, gap / links,
         bilateral / 6, postureChecksFailed / 18.0, 1.0 - (double)assignedVertices / totalVertices);
       return new Assignment(drivers, features.cost(), features);
     }
@@ -360,6 +623,7 @@ final class StudioNpcAnalyzer {
       for(final int left : new int[] {3, 4, 5, 9, 10, 11}) {
         final double a = this.length(assignment.drivers(), left);
         final double b = this.length(assignment.drivers(), left + 3);
+        if(a == 0 && b == 0) continue;
         worst = Math.max(worst, Math.abs(a - b) / Math.max(a, b));
       }
       return worst;
@@ -375,20 +639,55 @@ final class StudioNpcAnalyzer {
                                     final Result result, final Map<String, Integer> confirmedDrivers,
                                     final List<Integer> retainedParts, final String evidenceSha,
                                     final StudioCharacterMapper.Mapping jointRoles) throws IOException {
+    return profile(model, vertices, reference, key, result, confirmedDrivers, retainedParts, evidenceSha, jointRoles,
+      null, null, null);
+  }
+
+  /**
+   * As above, with the optional declarations: roles the original lacks (with carriers), retained parts the HD body
+   * covers, and extra verified reference clips. The inspection record comes from the result, never from the caller.
+   */
+  static NpcAnalysisProfile profile(final byte[] model, final double[][][] vertices,
+                                    final StudioNativeReference.NativeClip reference, final int key,
+                                    final Result result, final Map<String, Integer> confirmedDrivers,
+                                    final List<Integer> retainedParts, final String evidenceSha,
+                                    final StudioCharacterMapper.Mapping jointRoles,
+                                    final Map<String, String> missingRoles, final List<Integer> coveredParts,
+                                    final List<NpcAnalysisProfile.ReferenceClip> extraReferences) throws IOException {
     if(result.outcome() == Outcome.ABSTAIN || result.proposal() == null) {
       throw new IOException("No structurally supported NPC proposal to confirm");
     }
     final boolean automatic = result.outcome() == Outcome.AUTOMATIC && confirmedDrivers == null;
     if(!automatic && confirmedDrivers == null) throw new IOException("Explicit native role and side confirmation is required");
-    if(!automatic && !result.proposal().drivers().equals(confirmedDrivers)) {
+    final Map<String, String> missing = missingRoles == null ? Map.of() : missingRoles;
+    if(!automatic && !sameDrivers(result.proposal().drivers(), confirmedDrivers, missing)) {
       throw new IOException("Analyze the corrected assignment before confirming it");
+    }
+    if(automatic && (!missing.isEmpty() || coveredParts != null && !coveredParts.isEmpty()
+      || extraReferences != null && !extraReferences.isEmpty())) {
+      throw new IOException("Only a confirmed profile can declare missing roles, covered parts or extra references");
     }
     final var drivers = automatic ? result.proposal().drivers() : confirmedDrivers;
     final var jointDrivers = Arrays.stream(jointRoles.role)
-      .mapToObj(role -> drivers.get(StudioCharacterMapper.ROLES[role])).toList();
+      .mapToObj(role -> {
+        String effective = StudioCharacterMapper.ROLES[role];
+        for(int i = 0; i < 3 && missing.containsKey(effective); i++) effective = missing.get(effective);
+        return drivers.get(effective);
+      }).toList();
     return new NpcAnalysisProfile(NpcAnalysisProfile.VERSION, StudioCharacterGlb.sha256(model),
       StudioNativeReference.fingerprint(vertices), vertices.length, evidenceSha, reference.sha256, key,
       automatic ? NpcAnalysisProfile.Disposition.AUTOMATIC : NpcAnalysisProfile.Disposition.MANUALLY_CONFIRMED,
-      drivers, retainedParts, jointDrivers);
+      drivers, retainedParts, jointDrivers, missing.isEmpty() ? null : missing, automatic ? null : coveredParts, automatic ? null : extraReferences,
+      result.inspection());
+  }
+
+  /** The analysis's complete assignment agrees with the confirmed map on every role the body actually has. */
+  private static boolean sameDrivers(final Map<String, Integer> analyzed, final Map<String, Integer> confirmed,
+                                     final Map<String, String> missing) {
+    if(confirmed.size() != analyzed.size() - missing.size()) return false;
+    for(final var entry : confirmed.entrySet()) {
+      if(missing.containsKey(entry.getKey()) || !entry.getValue().equals(analyzed.get(entry.getKey()))) return false;
+    }
+    return true;
   }
 }

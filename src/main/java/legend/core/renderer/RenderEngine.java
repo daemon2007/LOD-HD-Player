@@ -172,6 +172,38 @@ public class RenderEngine {
     }
   );
 
+  /** Graphics card skinning (skinned.vsh): standard.fsh with a vertex shader that skins from a joint palette. Only made when a body asks for it. */
+  public static final ShaderType<ShaderOptionsStandard> SKINNED_SHADER = new ShaderType<>(
+    options -> loadShader("Skinned", "skinned", "standard", options),
+    shader -> {
+      // A program that did not compile or link is never set up (every call would be a graphics error); enableSkinning refuses and discards it
+      if(!shader.usable()) {
+        return () -> null;
+      }
+
+      shader.use();
+      shader.uniformInt("tex24").set(0);
+      shader.uniformInt("tex15").set(1);
+      shader.bindUniformBlock("transforms", ShaderUniformBuffer.TRANSFORM);
+      shader.bindUniformBlock("transforms2", ShaderUniformBuffer.TRANSFORM2);
+      shader.bindUniformBlock("lighting", ShaderUniformBuffer.LIGHTING);
+      shader.bindUniformBlock("projectionInfo", ShaderUniformBuffer.PROJECTION_INFO);
+      shader.bindUniformBlock("scissor", ShaderUniformBuffer.SCISSOR);
+      shader.bindUniformBlock("clutAnimation", ShaderUniformBuffer.CLUT_ANIMATION);
+      final ShaderUniformFloat modelIndex = shader.uniformFloat("modelIndex");
+      final ShaderUniformVec3 recolour = shader.uniformVec3("recolour");
+      final ShaderUniformVec2 uvOffset = shader.uniformVec2("uvOffset");
+      final ShaderUniformVec2 clutOverride = shader.uniformVec2("clutOverride");
+      final ShaderUniformVec2 tpageOverride = shader.uniformVec2("tpageOverride");
+      final ShaderUniformFloat discardTranslucency = shader.uniformFloat("discardTranslucency");
+      final ShaderUniformFloat translucency = shader.uniformFloat("translucency");
+      final ShaderUniformFloat alpha = shader.uniformFloat("alpha");
+      final ShaderUniformFloat useTextureAlpha = shader.uniformFloat("useTextureAlpha");
+      final ShaderUniformVec4 jointPalette = shader.uniformVec4("jointPalette");
+      return () -> new ShaderOptionsSkinned(modelIndex, recolour, uvOffset, clutOverride, tpageOverride, discardTranslucency, translucency, alpha, useTextureAlpha, jointPalette);
+    }
+  );
+
   public static final ShaderType<ShaderOptionsTmd> TMD_SHADER = new ShaderType<>(
     options -> loadShader("TMD", "tmd", "tmd", "tmd", options),
     shader -> {
@@ -257,6 +289,9 @@ public class RenderEngine {
   private static final int RENDER_BUFFER_COUNT = 2;
   Shader<ShaderOptionsStandard> standardShader;
   ShaderOptionsStandard standardShaderOptions;
+  Shader<ShaderOptionsStandard> skinnedShader;
+  ShaderOptionsStandard skinnedShaderOptions;
+  private boolean skinningTried;
   Shader<ShaderOptionsTmd> tmdShader;
   ShaderOptionsTmd tmdShaderOptions;
   Shader<ShaderOptionsBattleTmd> battleTmdShader;
@@ -288,8 +323,9 @@ public class RenderEngine {
   private float renderAspectRatio;
 
   private long lastFrame;
-  private double vsyncCount;
-  private final long[] frameTimes = new long[60];
+  private final VsyncClock vsync = new VsyncClock();
+  /** One second of frame times for the fps counter: 60 slots overflowed at a draw rate above 60 (found when trying 120 FPS battles) */
+  private final long[] frameTimes = new long[240];
   private int fpsIndex;
   private float currentFps;
 
@@ -312,6 +348,16 @@ public class RenderEngine {
 
   private boolean wireframeMode;
 
+  /** Test aid for the smooth battles trial (null unless a test sets it) */
+  public interface CompareHook {
+    /** Runs after an in-between frame was drawn, with the blend ratio of that frame. The result is ignored. */
+    boolean pass(int pass, int width, int height, float ratio);
+  }
+
+  public static volatile CompareHook compareHook;
+  /** Test aid: while true an in-between frame is drawn again instead of going on to the next one */
+  public static volatile boolean freezeInterpolation;
+
   private boolean togglePause;
   private boolean paused;
   private boolean frameAdvanceSingle;
@@ -321,6 +367,12 @@ public class RenderEngine {
   private int frameSkipIndex;
 
   private final Deque<Runnable> tasks = new LinkedList<>();
+
+  /** Smooth battles trial: blends the last two ticks so that a tick can be drawn several times. See {@link FrameInterpolator}. */
+  private final FrameInterpolator interpolator = new FrameInterpolator();
+  /** True if the frame being drawn is an in-between frame, i.e. the game isn't ticked and the queue from the last tick is drawn again */
+  private boolean interpolatedFrame;
+  private final java.util.List<Runnable> deferredUploads = new java.util.ArrayList<>();
 
   public RenderEngine() {
     this.mainBatch = new RenderBatch(this, this.lightBuffer);
@@ -418,8 +470,186 @@ public class RenderEngine {
     return this.camera3d;
   }
 
+  /** False if something needs each frame to be exactly what the game drew */
+  public boolean canInterpolate() {
+    return !this.paused && !this.togglePause && !this.frameAdvance && !this.frameAdvanceSingle && !this.allowMovement;
+  }
+
+  /**
+   * Draw this tick as several frames, blending from what was drawn last tick. Has to be called every tick, before anything is queued.
+   *
+   * @param fps the frame rate that the window has been set to in order to fit this many frames into a tick
+   */
+  public void interpolateTick(final int frames, final int fps) {
+    this.interpolator.request(frames, fps);
+  }
+
+  /** True if the last frame didn't tick the game, meaning that input hasn't been seen by it yet */
+  public boolean isInterpolatedFrame() {
+    return this.interpolatedFrame;
+  }
+
+  /** The number of the tick being drawn. It changes each time the game ticks while interpolating. */
+  public long interpolationTick() {
+    return this.interpolator.tick();
+  }
+
+  /** True while the current tick is being drawn several times */
+  public boolean isInterpolating() {
+    return this.interpolator.isRequested();
+  }
+
+  /** Marks everything queued by {@code render} as belonging to {@code owner}, blended as {@code mode}. Does nothing special unless this tick is being interpolated. */
+  public void renderInterpolated(final Object owner, final InterpolationMode mode, final Runnable render) {
+    if(!this.interpolator.isRequested()) {
+      render.run();
+      return;
+    }
+
+    final int mark = this.mainBatch.modelPool.size();
+    render.run();
+    this.tagInterpolation(mark, owner, mode);
+  }
+
+  /** The number of models queued so far, to hand to {@link #tagInterpolation} */
+  public int interpolationMark() {
+    return this.mainBatch.modelPool.size();
+  }
+
+  /** Marks everything queued since {@code mark} as belonging to {@code owner}, blended as {@code mode} */
+  public void tagInterpolation(final int mark, final Object owner, final InterpolationMode mode) {
+    if(!this.interpolator.isRequested()) {
+      return;
+    }
+
+    final QueuePool<QueuedModel<?, ?>> pool = this.mainBatch.modelPool;
+    for(int i = mark; i < pool.size(); i++) {
+      final QueuedModel<?, ?> model = pool.get(i);
+      model.interpolationOwner = owner;
+      model.interpolationMode = mode;
+    }
+  }
+
+  /** Lets a body that rewrites its own vertices blend its pose on each in-between frame. Has to be called for each tick that the body is queued. */
+  /** Runs once, just before the next batches are rendered, after the in-between frame has been blended. For work that an in-between frame normally makes redundant. */
+  public void deferUpload(final Runnable upload) {
+    this.deferredUploads.add(upload);
+  }
+
+  private void flushDeferredUploads() {
+    for(int i = 0; i < this.deferredUploads.size(); i++) {
+      this.deferredUploads.get(i).run();
+    }
+
+    this.deferredUploads.clear();
+  }
+
+  /**
+   * Graphics card skinning: makes the skinned shader the first time it is asked for. False (and the body keeps skinning on the CPU) on any backend
+   * other than desktop OpenGL, when the card has too few uniforms for the joint palette, or when the shader does not compile or link.
+   */
+  /** What skinned.vsh must have for card skinning to work */
+  private static final java.util.List<String> SKINNING_REQUIRED = java.util.List.of("jointPalette", "modelIndex", "transforms", "transforms2", "lighting");
+
+  public boolean enableSkinning() {
+    if(this.skinningTried) {
+      return this.skinnedShaderOptions != null;
+    }
+
+    this.skinningTried = true;
+    Shader<ShaderOptionsStandard> shader = null;
+
+    try {
+      if(!(this.api instanceof legend.core.renderer.opengl.GlApi)) {
+        LOGGER.info("Graphics card skinning needs desktop OpenGL: using CPU skinning");
+        return false;
+      }
+
+      final int components = org.lwjgl.opengl.GL11C.glGetInteger(org.lwjgl.opengl.GL20C.GL_MAX_VERTEX_UNIFORM_COMPONENTS);
+      final int needed = QueuedModelSkinned.MAX_JOINTS * QueuedModelSkinned.VEC4_PER_JOINT * 4 + 512;
+
+      if(components < needed) {
+        LOGGER.warn("Graphics card skinning needs %d vertex uniform components and this card has %d: using CPU skinning", needed, components);
+        return false;
+      }
+
+      shader = ShaderManager.addShader(SKINNED_SHADER);
+
+      if(!shader.usable()) {
+        // The API only logs a compile or link failure and still returns a program: never advertise one, and give its objects back
+        LOGGER.warn("Graphics card skinning shader is not usable: using CPU skinning");
+        this.discardSkinnedShader(shader);
+        return false;
+      }
+
+      // A program that links but lacks what card skinning needs (the joint palette above all) would draw wrongly: refuse it. Other shaders may lack uniforms legitimately
+      final java.util.List<String> lacking = new java.util.ArrayList<>();
+
+      for(final String required : SKINNING_REQUIRED) {
+        if(shader.missingUniforms().contains(required)) {
+          lacking.add(required);
+        }
+      }
+
+      if(!lacking.isEmpty()) {
+        LOGGER.warn("Graphics card skinning shader lacks %s: using CPU skinning", lacking);
+        this.discardSkinnedShader(shader);
+        return false;
+      }
+
+      final ShaderOptionsStandard options = shader.makeOptions();
+
+      if(!(options instanceof ShaderOptionsSkinned)) {
+        this.discardSkinnedShader(shader);
+        return false;
+      }
+
+      while(org.lwjgl.opengl.GL11C.glGetError() != org.lwjgl.opengl.GL11C.GL_NO_ERROR) {
+        // Errors from creating it are not the game's
+      }
+
+      this.skinnedShader = shader;
+      this.skinnedShaderOptions = options;
+      LOGGER.info("Graphics card skinning is available (%d vertex uniform components)", components);
+      return true;
+    } catch(final Throwable t) {
+      LOGGER.warn("Graphics card skinning is not available, using CPU skinning", t);
+
+      if(shader != null) {
+        // It was made and something after that threw: give it back like a refusal does
+        this.discardSkinnedShader(shader);
+      }
+
+      this.skinnedShader = null;
+      this.skinnedShaderOptions = null;
+      return false;
+    }
+  }
+
+  private void discardSkinnedShader(final Shader<ShaderOptionsStandard> shader) {
+    try {
+      shader.delete();
+    } catch(final Throwable t) {
+      LOGGER.warn("Could not delete the unusable skinning shader", t);
+    }
+
+    ShaderManager.removeShader(SKINNED_SHADER);
+
+    // Errors from the failed build are not the game's
+    while(org.lwjgl.opengl.GL11C.glGetError() != org.lwjgl.opengl.GL11C.GL_NO_ERROR) {
+      // drain
+    }
+
+    this.skinnedShader = null;
+    this.skinnedShaderOptions = null;
+  }
+
+  public void addPoseBlender(final FrameInterpolator.PoseBlender blender) {
+    this.interpolator.addBlender(blender);
+  }
+
   public int getVsyncCount() {
-    return (int)this.vsyncCount;
+    return this.vsync.value();
   }
 
   public float getCurrentFps() {
@@ -587,10 +817,26 @@ public class RenderEngine {
 
     this.window.events().onDraw(() -> {
       final var measurement = this.frameTiming.begin(RECORD_QUALIFICATION_FRAMES);
-      synchronized(this.tasks) {
-        Runnable task;
-        while((task = this.tasks.poll()) != null) {
-          task.run();
+      final long drawStartNanos = System.nanoTime();
+      BattleProfile.frameStart();
+
+      // Anything that needs to show or step through exactly what the game drew gives up the rest of the tick
+      if(this.interpolator.hasPendingFrame() && !this.canInterpolate()) {
+        this.interpolator.reset();
+        this.endTick();
+      }
+
+      this.dropLateFrames();
+      this.interpolatedFrame = !this.paused && this.interpolator.hasPendingFrame();
+      this.window.setKeepPressed(this.interpolatedFrame);
+
+      // Tasks may change things that are still queued for rendering
+      if(!this.interpolatedFrame) {
+        synchronized(this.tasks) {
+          Runnable task;
+          while((task = this.tasks.poll()) != null) {
+            task.run();
+          }
         }
       }
 
@@ -640,7 +886,15 @@ public class RenderEngine {
         }
       }
 
-      if(!this.paused) {
+      // The in-between frame scheduling below (draw the same queue again blended, apply the blend, restore the camera and the exact values afterwards,
+      // drop late frames) is adapted from the renderer of qmqz/Limitless-Dragoon, tag release-1.0 (tip commit a0ce1c3d), AGPL-3.0, which this project is
+      // also licensed under; see FrameInterpolator for what was kept and changed.
+      if(this.interpolatedFrame) {
+        // Same queue as the last tick, blended differently (a test can hold one in-between frame still)
+        if(!freezeInterpolation) {
+          this.interpolator.nextFrame();
+        }
+      } else if(!this.paused) {
         if(this.frameSkipIndex == 0) {
           for(int i = 0; i < this.batches.size(); i++) {
             this.batches.get(i).modelPool.ignoreQueues = false;
@@ -662,6 +916,11 @@ public class RenderEngine {
         this.renderFrame();
         GameOverlay.drawNotifications();
         GameOverlay.drawFps();
+
+        this.interpolator.setScene(currentEngineState_8004dd04);
+        this.interpolator.capture(this.mainBatch, this.batches, this.camera3d, this.window.getFpsLimit());
+      } else {
+        this.interpolator.reset();
       }
 
       if(legacyMode == 0) {
@@ -676,13 +935,30 @@ public class RenderEngine {
         if(this.frameSkipIndex == 0) {
           this.api.clear(true, false, false);
 
+          // Adapted from qmqz/Limitless-Dragoon, tag release-1.0 (tip commit a0ce1c3d), AGPL-3.0 (see above)
+          this.interpolator.apply(this.mainBatch, this.camera3d);
+          this.flushDeferredUploads();
+
           // Render batches
+          final long profileRender = BattleProfile.start();
+          BattleProfile.gpuBegin();
           for(int i = 0; i < this.batches.size(); i++) {
             final RenderBatch batch = this.batches.get(i);
             this.renderBatch(batch);
           }
 
           this.renderBatch(this.mainBatch);
+          BattleProfile.gpuEnd();
+          BattleProfile.add(BattleProfile.RENDER, profileRender);
+
+          // Test aid: tells a test which in-between frame (and which blend ratio) was just drawn
+          final CompareHook compare = compareHook;
+          if(compare != null && this.interpolatedFrame) {
+            compare.pass(0, this.renderWidth, this.renderHeight, this.interpolator.ratio());
+          }
+
+          // The game reads the camera while ticking, so it must never see a blended one
+          this.interpolator.restoreCamera(this.mainBatch, this.camera3d);
         }
 
         this.api.wireframe(false);
@@ -703,7 +979,7 @@ public class RenderEngine {
 
         if(enableCrt) {
           screenShaderOptions.enableCrt(true);
-          screenShaderOptions.time((float)this.vsyncCount / 1000.0f);
+          screenShaderOptions.time((float)this.vsync.exact() / 1000.0f);
           screenShaderOptions.scanlinesOpacity(CONFIG.getConfig(SHADER_SCANLINES_OPACITY_CONFIG.get()));
           screenShaderOptions.grilleOpacity(CONFIG.getConfig(SHADER_GRILLE_OPACITY_CONFIG.get()));
           final PixelateMode pixelateMode = CONFIG.getConfig(SHADER_PIXELATE_CONFIG.get());
@@ -792,32 +1068,34 @@ public class RenderEngine {
 
       // If we're paused, don't reset the pool so that we keep rendering the same scene over and over again
       if(!this.paused) {
-        if(this.frameSkipIndex == 0) {
-          this.resetBatches();
+        // If there are more frames to render for this tick, everything that was queued has to stay around, and the render buffer doesn't change
+        // either, both because what's queued may be using the other one as a texture and so that getLastFrame always returns a finished tick.
+        if(!this.interpolator.hasPendingFrame()) {
+          this.endTick();
 
-          // Delete stuff marked for deletion
-          Obj.deleteObjects();
-          Texture.deleteTextures();
+          if(this.frameSkip) {
+            if(this.frameSkipIndex == Config.getGameSpeedMultiplier() - 1) {
+              this.renderBufferIndex = (this.renderBufferIndex + 1) % RENDER_BUFFER_COUNT;
+            }
 
-          this.scissorStack.reset();
+            this.frameSkipIndex = (this.frameSkipIndex + 1) % Config.getGameSpeedMultiplier();
+          } else {
+            this.renderBufferIndex = (this.renderBufferIndex + 1) % RENDER_BUFFER_COUNT;
+            this.frameSkipIndex = 0;
+          }
         }
 
-        if(this.frameSkip) {
-          if(this.frameSkipIndex == Config.getGameSpeedMultiplier() - 1) {
-            this.renderBufferIndex = (this.renderBufferIndex + 1) % RENDER_BUFFER_COUNT;
-          }
+        BattleProfile.frameEnd(!this.interpolatedFrame, drawStartNanos);
 
-          this.frameSkipIndex = (this.frameSkipIndex + 1) % Config.getGameSpeedMultiplier();
-        } else {
-          this.renderBufferIndex = (this.renderBufferIndex + 1) % RENDER_BUFFER_COUNT;
-          this.frameSkipIndex = 0;
+        if(SmoothBattleTelemetry.ON) {
+          SmoothBattleTelemetry.frame(!this.interpolatedFrame, this.interpolator.tick(), this.interpolator.frameIndex(), this.interpolator.frames(), drawStartNanos);
         }
 
         final long frameTime = System.nanoTime() - this.lastFrame;
         this.lastFrame = System.nanoTime();
-        this.vsyncCount += 60.0d * Config.getGameSpeedMultiplier() / this.window.getFpsLimit();
+        this.vsync.drawn(this.syncsPerFrame());
 
-        final int fpsLimit = Math.max(1, RENDERER.window().getFpsLimit() / Config.getGameSpeedMultiplier());
+        final int fpsLimit = Math.max(1, Math.min(this.frameTimes.length, RENDERER.window().getFpsLimit() / Config.getGameSpeedMultiplier()));
         this.frameTimes[this.fpsIndex] = frameTime;
         this.fpsIndex = (this.fpsIndex + 1) % fpsLimit;
 
@@ -851,12 +1129,44 @@ public class RenderEngine {
     });
   }
 
+  /**
+   * If we can't render fast enough, drop in-between frames instead of slowing down the game.
+   * <p>
+   * Adapted from qmqz/Limitless-Dragoon, tag release-1.0 (tip commit a0ce1c3d), AGPL-3.0, which this project is also licensed under.
+   */
+  private void dropLateFrames() {
+    if(!this.paused && this.vsync.dropLate(this.interpolator, this.window::skipLateFrame, this.syncsPerFrame())) {
+      // That was the rest of the tick, so this draw starts the next one
+      this.endTick();
+    }
+  }
+
+  /** How many vertical syncs one drawn frame is worth */
+  private double syncsPerFrame() {
+    return 60.0d * Config.getGameSpeedMultiplier() / this.window.getFpsLimit();
+  }
+
+  /** Throws away everything that was queued by the last tick once it's been rendered */
+  private void endTick() {
+    if(this.frameSkipIndex == 0) {
+      this.resetBatches();
+
+      // Delete stuff marked for deletion
+      Obj.deleteObjects();
+      Texture.deleteTextures();
+
+      this.scissorStack.reset();
+    }
+  }
+
   private void renderFrame() {
     // Reset CLUT animations
     this.clutAnimationBufferIndex = 0;
 
     // Run game callback
+    final long profileTick = BattleProfile.start();
     this.renderCallback.run();
+    BattleProfile.add(BattleProfile.TICK, profileTick);
 
     // Upload CLUT animations
     this.clutAnimationBuffer.put(this.clutAnimationBufferIndex, -1);

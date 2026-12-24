@@ -1722,11 +1722,13 @@ def studioUnitClasses = ['QualityGateFailureInjectionTest', 'StudioDualQuaternio
                          'SharedContractsParityTest', 'BowSkeletonTest', 'FieldCalibrationClipsTest',
                          'DartV3NativeWeaponAlignmentUnitTest', 'TrueNativeFrameCalibrationUnitTest',
                          'ReplaySamplerTest', 'StudioAutoFixUnitTest', 'StudioAutoFixBatchUnitTest', 'NpcReplacementTest',
-                         'NpcLocomotionTest', 'NpcLocomotionControllerTest'].collect { "**/posestudio/${it}.class" } +
-  ['**/combat/trellis/HdLightingTest.class', '**/submap/NpcLocomotionRigTest.class',
+                         'NpcLocomotionTest', 'NpcLocomotionControllerTest', 'NpcAcceptanceTest'].collect { "**/posestudio/${it}.class" } +
+  ['**/combat/trellis/HdLightingTest.class', '**/submap/NpcLocomotionRigTest.class', '**/submap/NpcRobedBodyTest.class',
    '**/combat/hd/HdBattleRenderHooksTest.class', '**/renderer/HdRenderContextTest.class', '**/renderer/RenderEngineHooksTest.class',
    '**/renderer/RenderHookWiringTest.class', '**/renderer/LitShaderAlphaTest.class', '**/submap/PendingLoadTest.class', '**/submap/PlayerFacingOriginTest.class', '**/inventory/screens/OverflowListCursorTest.class', '**/types/NewRootStructTest.class', '**/audio/opus/OpusTagsTest.class',
-   '**/renderer/ResourceLifetimeTest.class', '**/saves/AtomicFileWriterTest.class', '**/textures/ImageLoadTest.class', '**/submap/SobjTexturesTest.class']
+   '**/renderer/ResourceLifetimeTest.class', '**/saves/AtomicFileWriterTest.class', '**/textures/ImageLoadTest.class', '**/submap/SobjTexturesTest.class',
+   '**/renderer/FrameInterpolatorTest.class', '**/combat/hd/HdPoseBlendTest.class', '**/platform/FrameTimingTest.class', '**/combat/hd/HdGpuSkinTest.class', '**/combat/hd/ConstructionScopeTest.class', '**/renderer/ShaderBuildStatusTest.class',
+   '**/platform/ActionLateAllowanceTest.class', '**/renderer/VsyncClockTest.class', '**/combat/hd/WrappedBodiesBlendTest.class', '**/renderer/SmoothTimingWiringTest.class']
 def studioPackagedClasses = ['PackagedClosureGateTest', 'StudioPackagedAppGuiTest', 'M5F1PackagedStudioTest',
                             'WeightOptimizerV2PackagedTest', 'WeightOptimizerV3PackagedTest', 'TdB2PackagedUiTest'].collect { "**/posestudio/${it}.class" }
 
@@ -1925,6 +1927,14 @@ tasks.register('studioDiagnosticTest', Test) {
   configureStudioTest(delegate)
   include '**/posestudio/*Test.class'
   useJUnitPlatform { includeTags 'studio-diagnostic' }
+}
+
+// Opt-in, not part of any tier: the card skinning maths against the built-in HD battle bodies' real skin data (needs the Player package's assets, see the test)
+tasks.register('smoothRealDataTest', Test) {
+  configureStudioTest(delegate)
+  include '**/combat/hd/HdGpuSkinRealDataTest.class'
+  useJUnitPlatform()
+  testLogging.showStandardStreams = true
 }
 
 tasks.register('poseStudioTest') {

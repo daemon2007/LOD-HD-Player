@@ -139,12 +139,16 @@ public class NoopWindow extends Window {
   }
 
   @Override
+  public void setFpsLimit(final int limit, final int framesPerStep) {
+    this.render.setExpectedFps(limit, framesPerStep);
+  }
+
+  @Override
   public int getFpsLimit() {
     return this.render.getExpectedFps();
   }
 
   private void tick() {
-    this.events().onDraw();
-    this.manager.clearPressed();
+    this.drawFrame(this.manager);
   }
 }

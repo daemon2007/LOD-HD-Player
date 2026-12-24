@@ -1,5 +1,6 @@
 package legend.game.combat.hd;
 
+import legend.core.renderer.InterpolationMode;
 import legend.game.combat.bent.BattleEntity27c;
 import legend.game.combat.bent.PlayerBattleEntity;
 import legend.game.modding.events.battle.BattleEndedEvent;
@@ -18,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 
 import static legend.core.GameEngine.EVENTS;
+import static legend.core.GameEngine.RENDERER;
 import static legend.core.GameEngine.SCRIPTS;
 import static legend.game.Scus94491BpeSegment_8006.battleState_8006e398;
 import static legend.game.combat.bent.BattleEntity27c.FLAG_1;
@@ -86,6 +88,8 @@ public final class HdBattleMod {
     long savedVisibility;
     long enemyBodyDraws, enemyPropDraws;
     boolean replacing, propVisible, checked, valid;
+    /** Smooth battles trial: where the native parts of this model start in the render queue */
+    int nativeMark;
 
     Entry(final BattleEntity27c owner, final HdBattleBody body, final int charId, final String label) {
       this.owner = owner;
@@ -366,6 +370,7 @@ public final class HdBattleMod {
           entry.propVisible = (entry.savedVisibility & propBits) == 0;
           // Hide every native part. Without an HD prop the native weapon stays drawn wherever the native scripts show it.
           model.partInvisible_f4 = entry.body.hasProp() ? -1L : ~(propBits & ~entry.savedVisibility);
+          entry.nativeMark = RENDERER.interpolationMark();
         }
       }
       case POST_RENDER_CALLBACK -> {
@@ -373,9 +378,16 @@ public final class HdBattleMod {
           model.partInvisible_f4 = entry.savedVisibility;
           entry.replacing = false;
           entry.body.clearNativeParts(entry.owner);
+          // Smooth battles trial: native parts still drawn next to an HD body (a native weapon) step with it unless the body blends its pose
+          RENDERER.tagInterpolation(entry.nativeMark, entry, entry.body.blendsPose() ? InterpolationMode.INDIVIDUAL : InterpolationMode.NONE);
           try {
             final long t0 = System.nanoTime();
-            entry.body.queue(model, entry.owner.useScissor, entry.owner.scissor, entry.propVisible);
+            // The HD body and its weapon are drawn exactly as queued unless the body blends itself (HdPoseBlend); a body that cannot blend steps as a whole, weapon included
+            final long profileEnemy = entry.charId < 0 ? legend.core.renderer.BattleProfile.start() : 0L;
+            RENDERER.renderInterpolated(entry, InterpolationMode.NONE, () -> entry.body.queue(model, entry.owner.useScissor, entry.owner.scissor, entry.propVisible));
+            if(entry.charId < 0) {
+              legend.core.renderer.BattleProfile.add(legend.core.renderer.BattleProfile.ENEMY_QUEUE, profileEnemy);
+            }
             if(entry.charId >= 0) {
               QUEUE_NANOS[entry.charId][(int)(QUEUE_SAMPLES[entry.charId]++ & 4095)] = System.nanoTime() - t0;
               QUEUED[entry.charId]++;

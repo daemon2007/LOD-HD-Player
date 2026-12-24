@@ -1,0 +1,117 @@
+{
+  "schemaVersion": 1,
+  "language": "en",
+  "window": {
+    "title": "LOD HD Player  |  HD Backgrounds and Extras",
+    "heading": "HD Backgrounds and Extras",
+    "subtitle": "4K backgrounds, interface, world and battle mods by qmqz. All optional, all off until you switch them on.",
+    "folderHint": "Paste or browse to the folder that contains mods, Disc1-4K and Discs2-4-4K",
+    "warning": "Unzip the pack outside the game and keep it there. Do not merge its folders into the game or Player, and do not follow the pack's own Install HD.txt: Player reads the pack where it is.",
+    "notScannedStatus": "Choose the pack folder to check it offline.",
+    "scanning": "Checking JARs offline...",
+    "scannedStatus": "Verified files match the versions checked with Player. Experimental files need your approval. Missing files cannot be selected.",
+    "kept": "Your selections were kept.",
+    "pressEnter": "Press Enter or Rescan to check this folder before saving.",
+    "previousCannot": "Previous selections cannot be used until the folder is checked.",
+    "saved": "Settings saved. Open Play HD to start the game.",
+    "savedTitle": "HD Backgrounds and Extras",
+    "discardTitle": "Discard changes?",
+    "arenaProgress": "Checking battle arena pictures: {0} of {1} files...",
+    "arenaChecking": "Checking battle arena pictures...",
+    "summary": "{0} of {1} places, {2} of {3} interface parts, {4} of {5} effects selected.",
+    "summaryNone": "0 selected - saving will turn the 4K mods off.",
+    "summaryHint": "Press Enter or Rescan to check the folder first.",
+    "banner": {
+      "title": "Your 4K pack is not set up yet",
+      "steps": [
+        "1.  Download the pack (links above).",
+        "2.  Unzip it outside the game. It is about 16 GB, and about the same again once unzipped.",
+        "3.  Paste or browse to the folder that contains mods, Disc1-4K and Discs2-4-4K."
+      ]
+    },
+    "labels": {
+      "browse": "Browse...", "rescan": "Rescan", "save": "Save", "cancel": "Cancel", "folder": "4K pack folder",
+      "allVerified": "Turn on all verified", "off": "Turn everything off", "thanks": "Thank you, qmqz",
+      "updateCheck": "Tell me about new versions", "setupSteps": "Open the setup steps", "official": "Official 4K pack"
+    },
+    "backupsLead": "Backup downloads, approved by qmqz:",
+    "chips": { "verified": "Verified", "experimental": "Experimental", "missing": "Missing", "notscanned": "Not scanned", "count": "{0} of {1}" },
+    "legend": {
+      "title": "Hover or Tab to a switch to read about it",
+      "text": "Verified: the file matches the version checked with Player. Experimental: it needs your approval before it is used. Missing: not found in your pack folder, so it cannot be switched on. A switch that is partly on keeps its saved choices until you click it: the first click turns all on, the next turns all off.",
+      "cost": "More switches mean more files to check at launch. Large scenes may use more graphics memory. You may see seams in some scenes. Everything here is used only in Play HD and is never saved into a game."
+    },
+    "help": {
+      "browse": { "title": "Browse...", "text": "Pick the folder you unzipped. It must contain mods, Disc1-4K and Discs2-4-4K. Player checks the files offline and never changes them." },
+      "rescan": { "title": "Rescan", "text": "Checks the folder again. Do this after you change anything in it." },
+      "allVerified": { "title": "Turn on all verified", "text": "Switches on every part of every switch whose files match the checked versions. It does not touch 60 FPS, and it never switches on a Missing or Experimental file." },
+      "off": { "title": "Turn everything off", "text": "Switches off every 4K pack switch. Save to keep it. 60 FPS is not changed." },
+      "save": { "title": "Save", "text": "Keeps your choices for Play HD. Play Native never uses any of this." },
+      "cancel": { "title": "Cancel", "text": "Closes the window without saving." },
+      "thanks": { "title": "Thank you, qmqz", "text": "Everything in the 4K pack is the work of qmqz, who made it and shared it with the community." },
+      "updateCheck": { "title": "Tell me about new versions", "text": "Play HD can check once a day whether a newer version is out and tell you. It only tells you; nothing is downloaded until you ask." },
+      "setupSteps": { "title": "Open the setup steps", "text": "Opens a short page, saved on this PC, with the steps to download and unzip the pack." }
+    },
+    "switches": {
+      "backgrounds": {
+        "name": "4K backgrounds", "desc": "Towns and dungeons in 4K, ten places.",
+        "title": "4K backgrounds",
+        "text": "The pack's 4K pictures for ten places: Disc 1 scenery, Discs 2-4 scenery, Seles village, Seles overlook, Seles parents' house, Fletz entrance, Fletz canal bridge, Fletz crystal shop, Fletz city and Donau city. If your copy of the pack lacks a place, the switch counts only the places it found and the rest still work.",
+        "cost": "More places mean more files to check at launch. Large scenes may use more graphics memory."
+      },
+      "interface": {
+        "name": "HD interface and menus", "desc": "Title screen, menus, text and the battle HUD.",
+        "title": "HD interface and menus",
+        "text": "Eight parts: title screen, player and location markers, save point glow, battle HUD, HD menus, battle text, HD text and dialogue boxes, and chapter titles with Game Over and the credits.",
+        "cost": "Used only in Play HD."
+      },
+      "seraphim_arenas": {
+        "name": "Battle arenas", "desc": "HD ground and sky in battles.",
+        "title": "Battle arenas",
+        "text": "An HD ground and sky for battles. Tested in six battle places: five looked clearly sharper and an indoor wooden room looked the same. The other places were not tested.",
+        "cost": "Uses about 30 to 80 MB more graphics memory in a battle. The first battle can pause about 1.5 seconds longer (2 of 4 test runs). Measured on one PC. Turn it off if battles stutter."
+      },
+      "world_map": {
+        "name": "4K world map", "desc": "The world map in 4K, with extra effects.",
+        "title": "4K world map",
+        "text": "The pack's 4K world map and its world map effects. Its look when the party leader is not Dart was not checked. No promise is made about the ship's wake, snow, smoke or the warp effect.",
+        "cost": "Uses about 1 GB more graphics memory while you are on the map (measured on one PC)."
+      },
+      "field_effects": {
+        "name": "Field effects and props", "desc": "Water, lava, fire, shadows, dust and props in towns.",
+        "title": "Field effects and props",
+        "text": "Extra effects and props on field screens. Tested in forced test scenes on one PC, not in natural play. Water and lava changes are subtle.",
+        "cost": "Large scenes may use more graphics memory."
+      },
+      "battle_spells": {
+        "name": "Battle spell and light effects", "desc": "Spell, trail, particle and light effects.",
+        "title": "Battle spell and light effects",
+        "text": "Spell, trail, particle, ray, arc and light effects in battles, and the transformation effect. Tested only in forced test battles.",
+        "cost": "If a fight looks different from what you expect, switch this off."
+      },
+      "battle_boss": {
+        "name": "Boss effects and some summons", "desc": "Boss effects and a repainted Red-Eyed Dragon.",
+        "title": "Boss effects and some summons",
+        "text": "Boss effects, and new pictures for some summons. Only Dart's Red-Eyed Dragon is fully repainted; the other summons keep their original look. No visible change was seen for the bosses in testing.",
+        "cost": "Used only in battles."
+      },
+      "battle_screen": {
+        "name": "Battle screen effects and movies", "desc": "Screen effects, transitions, additions and cinema.",
+        "title": "Battle screen effects and movies",
+        "text": "Battle screen effects, transitions, effects for the Dragoon addition attacks, and the cinema look of the movies.",
+        "cost": "The addition and screen effects sit close to combat timing. If a fight feels different, switch this off first."
+      },
+      "smooth_battles": {
+        "name": "60 FPS (Experimental)", "desc": "No pack needed.",
+        "title": "60 FPS (Experimental)",
+        "text": "Smoother HD battles only. It works in Play HD, needs no 4K pack and is off until you switch it on. Haschel and the Urobolus enemy still move 20 steps a second, so they can look slightly choppier.",
+        "cost": "Tested on one NVIDIA card so far. On a slow PC a battle may run slower. Turn it off if you see problems."
+      }
+    }
+  },
+  "links": [
+    { "id": "official", "url": "https://drive.google.com/drive/folders/1CxU0UhbBCANn4AnsIKWYmYQwGX2cTgZl?usp=drive_link" },
+    { "id": "googleDrive", "label": "Google Drive", "url": "https://drive.google.com/file/d/116NG_674djfnOzG64J9LFJxvcxrS74uX/view" },
+    { "id": "oneDrive", "label": "OneDrive", "url": "https://1drv.ms/u/c/b3012d88a0f49a69/IQCChYJ-1MfYTKGD2Kwjxk19AUSH_IOK_4qnl7ZhiYafLEo?e=VddH4W" }
+  ]
+}

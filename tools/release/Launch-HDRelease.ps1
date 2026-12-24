@@ -60,11 +60,11 @@ function Show-SceneryRecoveryPrompt([string]$Reason) {
       $form.TopMost = $true
       $label = [Windows.Forms.Label]::new()
       $label.SetBounds(18, 12, 546, 60)
-      $lead = if ($Message -match 'changed|conflicting|consent') { 'Check the background files before using them.' }
-        elseif ($Message -match 'cannot find path|does not exist') { "We can't find your backgrounds folder or a required file." }
-        else { "We couldn't load your HD backgrounds." }
+      $lead = if ($Message -match 'changed|conflicting|consent') { 'Check the 4K mod files before using them.' }
+        elseif ($Message -match 'cannot find path|does not exist') { "We can't find your 4K pack folder or a required file." }
+        else { "We couldn't load your 4K mods." }
       $label.Text = $lead + [Environment]::NewLine +
-        'Your settings are unchanged. Play once without backgrounds or open settings to find the folder and check the files.'
+        'Your settings are unchanged. Play once without them or open settings to find the folder and check the files.'
       $form.Controls.Add($label)
       $details = [Windows.Forms.TextBox]::new()
       $details.SetBounds(18, 164, 544, 118)
@@ -90,7 +90,7 @@ function Show-SceneryRecoveryPrompt([string]$Reason) {
       })
       $form.Controls.Add($toggle)
       $playBtn = [Windows.Forms.Button]::new()
-      $playBtn.Text = 'Play once without backgrounds'
+      $playBtn.Text = 'Play once without 4K mods'
       $playBtn.SetBounds(18, 114, 236, 36)
       $playBtn.Add_Click({ $script:choice = 'PlayWithoutBackgrounds'; $form.Close() })
       $form.Controls.Add($playBtn)
@@ -142,7 +142,7 @@ function Resolve-SceneryLaunch([string]$Folder,[string]$ProfileState,[string[]]$
     }
     if ($IsNative -or $Folder) { throw }
     if (!$IsInteractive) {
-      throw "HD Backgrounds problem: $message Run runtime\HD Backgrounds.cmd to update or disable backgrounds."
+      throw "HD Backgrounds problem: $message Run runtime\HD Backgrounds.cmd to update or turn off 4K mods."
     }
     $prompt = if ($PromptHandler) { $PromptHandler } else { ${function:Show-SceneryRecoveryPrompt} }
     $choice = & $prompt $message
@@ -153,6 +153,25 @@ function Resolve-SceneryLaunch([string]$Folder,[string]$ProfileState,[string[]]$
     }
     return [pscustomobject]@{ Action = 'Cancel'; Args = @() }
   }
+}
+
+# "60 FPS (Experimental)" is saved beside the pack settings but is not a pack module: it works with no pack,
+# is read on its own so a pack problem cannot turn it on or off, and Play Native never gets it.
+function Get-ExtrasArguments([string]$ProfileState, [bool]$IsNative) {
+  if ($IsNative) { return @() }
+  $candidate = Join-Path $ProfileState 'scenery.json'
+  if (!(Test-Path -LiteralPath $candidate -PathType Leaf)) { return @() }
+  try {
+    $profile = Get-OrdinaryPath $candidate $false
+    $json = [IO.File]::ReadAllText($profile, [Text.UTF8Encoding]::new($false,$true))
+    if ($json.TrimStart() -notmatch '^\{') { return @() }
+    $settings = $json | ConvertFrom-Json
+  } catch { return @() }
+  $version = $settings.PSObject.Properties['schemaVersion']
+  $flag = $settings.PSObject.Properties['smoothBattles']
+  # Missing, a different profile version, or anything but a real true means off.
+  if ($null -eq $version -or $version.Value -ne 2 -or $null -eq $flag -or $flag.Value -isnot [bool] -or !$flag.Value) { return @() }
+  return @('-Dhdbattle.fps=60','-Dhdbattle.gpuskin=all')
 }
 
 function Get-SceneryArguments([string]$Folder, [string]$ProfileState, [string[]]$OtherRoots, [bool]$IsNative, $Locks = $null, [string]$InspectorClasspath = '', [string]$CatalogPath = '') {
@@ -179,7 +198,8 @@ function Get-SceneryArguments([string]$Folder, [string]$ProfileState, [string[]]
       }
       $Folder = $settings.packRoot
     }
-    if ($settings.PSObject.Properties['arena']) { throw 'Arena is not supported in a field profile.' }
+    # The arena picture folder is only meaningful beside its module; Get-ScenerySelection decides, so it must run.
+    if ($settings.PSObject.Properties['arena'] -and !$settings.PSObject.Properties['modules']) { throw 'Arena needs the battle arenas module in the profile.' }
   } elseif (!$Folder) {
     # Legacy profiles are opt-in through -SceneryPack only.
     return
@@ -193,6 +213,8 @@ function Get-SceneryArguments([string]$Folder, [string]$ProfileState, [string[]]
     $activeLocks = $Locks
     if ($null -eq $activeLocks) { $activeLocks = $sceneryLocks }
     $settings = Get-ScenerySelection $settings $external $ProfileState $javaRoot $activeLocks $InspectorClasspath $CatalogPath
+    # Optional modules that were left out (missing, changed or not approved) are named; the game still starts with the rest.
+    foreach ($line in @(Get-ScenerySkippedMessages $settings.skipped)) { Write-Host $line }
     if (!$settings.modules.Count) { return }
   }
   function Format-SceneryPath([string]$Property, [string]$Value) {
@@ -444,6 +466,10 @@ try {
         $plan = Resolve-SceneryLaunch $SceneryPack $stateRoot @($stateRoot,$sourceRoot,$root,$payloadRoot,$javaRoot) $Native.IsPresent (Test-InteractiveLaunch) $sceneryLocks $sceneryInspectorCp $sceneryCatalogPath $sceneryPromptHandler
         $sceneryAction = $plan.Action
         if ($sceneryAction -eq 'Launch' -and $plan.Args.Count) { $start.Arguments = ($plan.Args -join ' ') + ' ' + $start.Arguments }
+      }
+      if ($sceneryAction -eq 'Launch' -and !$extract -and !$VerifyOnly) {
+        $extrasArguments = @(Get-ExtrasArguments $stateRoot $Native.IsPresent)
+        if ($extrasArguments.Count) { $start.Arguments = ($extrasArguments -join ' ') + ' ' + $start.Arguments }
       }
       if ($sceneryAction -eq 'OpenConfigurator') {
         $configurator = Get-OrdinaryPath (Join-Path $root 'Scenery-Configurator.ps1') $false

@@ -15,11 +15,16 @@ public class QueuedModelStandard extends QueuedModel<ShaderOptionsStandard, Queu
   private boolean hasTranslucencyOverride;
   private float alpha;
   private boolean useTextureAlpha;
+  /** Test aid: while this says true the model is queued but not drawn (used to draw the same scene two ways, one after the other) */
+  @Nullable
+  private java.util.function.BooleanSupplier hideWhen;
 
   final Matrix4f lightTransforms = new Matrix4f();
   final FloatBuffer lightingBuffer;
 
   final Matrix4f lightDirection = new Matrix4f();
+  /** The global light direction that {@link #lightDirection} was made from, kept so that the model can be re-lit for another transform */
+  private final Matrix3f lightGlobal = new Matrix3f();
   final Matrix3f lightColour = new Matrix3f();
   final Vector4f backgroundColour = new Vector4f();
   private boolean lightUsed;
@@ -53,6 +58,12 @@ public class QueuedModelStandard extends QueuedModel<ShaderOptionsStandard, Queu
     this.hasTranslucencyOverride = false;
     this.alpha = -1.0f;
     this.useTextureAlpha = false;
+    this.hideWhen = null;
+  }
+
+  public QueuedModelStandard hideWhen(@Nullable final java.util.function.BooleanSupplier hideWhen) {
+    this.hideWhen = hideWhen;
+    return this;
   }
 
   @Override
@@ -67,6 +78,10 @@ public class QueuedModelStandard extends QueuedModel<ShaderOptionsStandard, Queu
 
   @Override
   public boolean shouldRender(@Nullable final Translucency translucency) {
+    if(this.hideWhen != null && this.hideWhen.getAsBoolean()) {
+      return false;
+    }
+
     if(this.hasTranslucencyOverride) {
       return this.translucency == translucency;
     }
@@ -76,6 +91,10 @@ public class QueuedModelStandard extends QueuedModel<ShaderOptionsStandard, Queu
 
   @Override
   public boolean shouldRender(@Nullable final Translucency translucency, final int layer) {
+    if(this.hideWhen != null && this.hideWhen.getAsBoolean()) {
+      return false;
+    }
+
     if(this.hasTranslucencyOverride) {
       return this.translucency == translucency;
     }
@@ -85,9 +104,25 @@ public class QueuedModelStandard extends QueuedModel<ShaderOptionsStandard, Queu
 
 
   public QueuedModelStandard lightDirection(final Matrix3f lightDirection) {
+    this.lightGlobal.set(lightDirection);
     this.lightDirection.set(lightDirection).mul(this.lightTransforms).setTranslation(0.0f, 0.0f, 0.0f);
     this.lightUsed = true;
     return this;
+  }
+
+  @Override
+  @Nullable
+  Matrix4f getLightDirection() {
+    return this.lightUsed ? this.lightDirection : null;
+  }
+
+  /**
+   * Re-lights the model for a new light transform (the model's root), with the same global light matrix it was queued with. Used by bodies that blend
+   * themselves, so that lighting follows the blended root exactly like it follows the real one.
+   */
+  public void relight(final MV light) {
+    this.setLightTransforms(light);
+    this.lightDirection.set(this.lightGlobal).mul(this.lightTransforms).setTranslation(0.0f, 0.0f, 0.0f);
   }
 
   public QueuedModelStandard lightColour(final Matrix3f lightColour) {

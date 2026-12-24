@@ -1,0 +1,25 @@
+# The one-time tip about the 4K pack, shown by Play HD when it is started by a person, no new-version message was shown, and no pack folder is saved.
+# The builder puts this function in place of the empty Show-StartTip of the shared updater part (build_player_v020.py). It prints three lines and
+# returns at once: no question, no waiting, no window, no network. It is remembered per install in .hd-control\tip.json, written before the text is
+# printed, so a crash or a closed window never shows it twice; any problem with the record, the profile or the folder means no tip, never a repeat.
+function Show-StartTip([string]$Root) {
+  try {
+    $control = Join-Path $Root '.hd-control'
+    $record = Join-Path $control 'tip.json'
+    if ([IO.File]::Exists($record)) { return }
+    $profile = Join-Path $Root 'state/scenery.json'
+    if ([IO.File]::Exists($profile)) {
+      if (([IO.FileInfo]::new($profile)).Length -gt 64KB) { return }
+      $saved = [IO.File]::ReadAllText($profile,[Text.UTF8Encoding]::new($false,$true)) | ConvertFrom-Json
+      $pack = $saved.PSObject.Properties['packRoot']
+      if ($null -ne $pack -and $pack.Value -is [string] -and $pack.Value.Trim()) { return }
+    }
+    [void][IO.Directory]::CreateDirectory($control)
+    [IO.File]::WriteAllText($record,('{"schemaVersion":1,"shownUtc":"' + [DateTime]::UtcNow.ToString('o') + '"}'),[Text.UTF8Encoding]::new($false))
+    Write-Host ''
+    Write-Host 'Tip: the free 4K pack by qmqz makes backgrounds, menus, text and battle arenas sharper. It is optional and Player never downloads it.'
+    Write-Host 'To add it, open "HD Backgrounds.cmd" in this folder; the steps are in "runtime\Set up the 4K pack.html". Nothing changes until you switch it on.'
+    Write-Host 'You will see this tip only once.'
+    Write-Host ''
+  } catch { }
+}

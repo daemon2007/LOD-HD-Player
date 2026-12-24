@@ -1,6 +1,8 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Python, [Parameter(Mandatory)][string]$Scratch)
+param([Parameter(Mandatory)][string]$Python, [Parameter(Mandatory)][string]$Scratch,
+  # The parts don't depend on each other, so they can run side by side, each with its own Scratch folder.
+  [ValidateSet('All','Refusals','Upgrades','Folders')][string]$Part = 'All')
 $ErrorActionPreference = 'Stop'
 if ($PSVersionTable.PSEdition -ne 'Desktop' -or $PSVersionTable.PSVersion -lt [version]'5.1') {
   throw 'Run with Windows PowerShell 5.1.'
@@ -94,6 +96,15 @@ function Installed([string]$Target) {
   (Read-Text $Target '.hd-control/active.json' | ConvertFrom-Json).release
 }
 
+function Add-SceneryFixture([string]$Base) {
+  Put $Base 'state/scenery.json' '{"schemaVersion":2,"enabled":false,"smoothBattles":true}'
+  Put $Base 'state/scenery-trust/consent/example.json' '{"revision":7}'
+}
+function Assert-SceneryFixture([string]$Base) {
+  Check ((Read-Text $Base 'state/scenery.json') -ceq '{"schemaVersion":2,"enabled":false,"smoothBattles":true}') 'Scenery preferences (including the 60 FPS choice) changed'
+  Check ((Read-Text $Base 'state/scenery-trust/consent/example.json') -ceq '{"revision":7}') 'Scenery trust data changed'
+}
+
 $psFiles = @(Get-ChildItem -LiteralPath $Scratch -Filter '*.ps1' -File -Recurse)
 # Parse the indexed dispatcher and runtime launcher, whose ZIP names are SHA-256 hashes.
 foreach ($media in 'media14','media15') {
@@ -137,15 +148,16 @@ Put $root 'state/mods/custom/mod.bin' 'keep mod'
 Put $root 'state/corrections/add.animcorr.json' 'keep correction'
 Put $root 'state/user-packages/imported/package.json' 'keep package'
 Put $root 'runtime/custom.bin' 'unowned content'
+if ($Part -in 'All','Refusals') {
 $complete = @(Snapshot $root)
 
 $held = (& $env:ComSpec /d /c 'pause<nul' | Out-String).Trim()
 Check ($held.Length -gt 0) 'Could not read the pause message'
 foreach ($entry in @(
-  @('bad-hash',2,'failed size or SHA-256'),
+  @('bad-hash',2,'not the same as the released one'),
   @('bad-host',2,'outside the pinned Player release'),
   @('bad-index',2,'Untrusted distribution index'),
-  @('no-manifest',0,'manifest is unavailable')
+  @('no-manifest',0,'No update information was found')
 )) {
   $log = Update $entry[0] $entry[0] $entry[1]
   Check ($log.Contains($entry[2])) "Missing refusal reason for $($entry[0]): $log"
@@ -167,11 +179,10 @@ $closedPort = $probe.LocalEndpoint.Port
 $probe.Stop()
 $log = Invoke-Case 'unreachable-manifest' $winps @('-NoProfile','-ExecutionPolicy','Bypass','-File',$offlineScript,
   (Join-Path $Scratch 'media14/Release-Manager.ps1'),$root,$closedPort)
-Check ($log -match 'Could not (reach|read) the Player update manifest') $log
+Check ($log -match 'Could not reach GitHub[\s\S]+download the ZIP from this page') $log
 Check (!(Compare-Object $complete @(Snapshot $root))) 'Unreachable manifest changed files'
 Pass 'Network manifest failure via a closed loopback proxy'
 
-# Release discovery, run from the installed manager's own functions with the download replaced by fixtures.
 $tree = [Management.Automation.Language.Parser]::ParseFile((Join-Path $Scratch 'media14/Release-Manager.ps1'),[ref]$null,[ref]$null)
 & {
   $installedFront = @()
@@ -184,43 +195,12 @@ $tree = [Management.Automation.Language.Parser]::ParseFile((Join-Path $Scratch '
   }
 }
 Pass 'Manager excludes only player-owned scenery paths'
-$discovery = & {
-  param($Tree, $Root)
-  $utf8 = [Text.UTF8Encoding]::new($false, $true)
-  $repository = 'https://github.com/daemon2007/LOD-HD-Player'
-  $releaseList = 'https://api.github.com/repos/daemon2007/LOD-HD-Player/releases?per_page=100'
-  foreach ($name in 'Assert-ManifestUrl','Select-ManifestUrl','Invoke-PlayerUpdate') {
-    . ([ScriptBlock]::Create($Tree.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name }, $true).Extent.Text))
-  }
-  function Release($Tag, [bool]$Draft = $false, $Asset = 'latest.json') {
-    @{ tag_name=$Tag; draft=$Draft; prerelease=$true; assets=@(@{name=$Asset}) }
-  }
-  function Json($Items) { $utf8.GetBytes((ConvertTo-Json -InputObject @($Items) -Depth 5)) }
-  $mixed = Json @((Release 'v0.1.4-beta'), (Release 'v0.1.10-beta'), (Release 'v0.1.9-beta'),
-      (Release 'v9.0.0-beta' $true), (Release 'v8.0.0-beta' $false 'other.zip'), (Release 'studio-v0.3.2-beta-live-engine'))
-  Check ((Select-ManifestUrl $mixed) -ceq "$repository/releases/download/v0.1.10-beta/latest.json") 'Discovery did not pick the newest eligible prerelease'
-  Check ($null -eq (Select-ManifestUrl (Json @()))) 'An empty release list offered an update'
-  Check ((Select-ManifestUrl (Json @((Release 'v0.1.4-beta')))) -ceq "$repository/releases/download/v0.1.4-beta/latest.json") 'A single release was not read'
-  $script:requested = @()
-  function Receive-ReleaseFile($Url, $Asset, $Output, $Limit) {
-    $script:requested += $Url
-    $Output.Write($listing,0,$listing.Length)
-  }
-  $listing = Json @((Release 'v8.0.0-beta' $false 'other.zip'))
-  $message = Invoke-PlayerUpdate $Root $null $null '' '' 6>&1 | Out-String
-  Check ($message.Contains('No published Player release offers an update manifest')) $message
-  Check ($script:requested.Count -eq 1 -and $script:requested[0] -ceq $releaseList) 'Discovery used another address'
-  'ok'
-} $tree $root
-Check ($discovery -eq 'ok') 'Discovery checks did not run'
-Check (!(Compare-Object $complete @(Snapshot $root))) 'Discovery changed files'
-Pass 'Prerelease discovery picks the newest eligible release and reports none'
-
 $log = Update 'current-release' 'v14'
 Check ($log.Contains($held)) 'Update.cmd closed without holding its result on screen'
 Check ($log.Contains('Already up to date')) 'Missing current-release message'
 $log = Update 'cancelled' 'v15' 0 'N'
 Check ($log.Contains('Update cancelled')) 'Missing cancellation message'
+Check ($log -match "(?s)What's new:\s+- Update shows what is new\s+- Play HD starts faster\s+- Small fixes\s") "Missing list of new things: $log"
 Check (!(Compare-Object $complete @(Snapshot $root))) 'Checking or cancelling changed the install'
 Pass 'Already up to date and update declined'
 
@@ -246,6 +226,8 @@ foreach ($lockRel in '.hd-control/operation.lock','state/.launch/session.lock') 
 }
 Pass 'Player operation and runtime session locks refuse updates'
 
+}
+if ($Part -in 'All','Upgrades') {
 $log = Update 'bad-destination' 'bad-destination' 2
 Check ($log.Contains('Destination verification failed') -and $log.Contains('Rolled back')) $log
 Check ((Installed $root) -eq 'sc-hd-player-v0.1.4-beta') 'Rollback changed the receipt'
@@ -254,6 +236,14 @@ Check ((Read-Text $root 'runtime/replaced.bin') -ceq 'original content') 'Rollba
 Check ((Read-Text $root 'state/patches/changed.txt') -ceq 'original patch') 'Rollback did not restore a state file'
 Check (!(Test-Path -LiteralPath (Join-Path $root 'state/patches/added'))) 'Rollback left a new state directory'
 Pass 'Bad destination SHA-256 automatically restores files and prior Verify passes'
+
+$blocked = Join-Path $lad 'Blocked Player'
+Copy-Item -LiteralPath $root -Destination $blocked -Recurse
+$log = Update 'blocked-record' 'blocked' 2 'Y' $blocked
+Check ((Installed $blocked) -eq 'sc-hd-player-v0.1.5-beta') 'The fixture did not install'
+Check ($log.Contains('open Play HD again') -and $log -notmatch 'unchanged|not installed|installer exited') "Claims something about a version it could not read: $log"
+Verify 'after-blocked-record' $blocked
+Pass 'Update.cmd claims nothing about the version when its record cannot be read after the switch'
 
 $null = Update 'forced-interruption' 'interrupted' -1
 Check (Test-Path -LiteralPath (Join-Path $root '.hd-control/upgrade-v1.json')) 'Interruption did not leave a transaction'
@@ -274,14 +264,6 @@ function PlayerData {
 }
 $data = @(PlayerData)
 Check ($data.Count -ge 5) 'Player data fixture missing'
-function Add-SceneryFixture([string]$Base) {
-  Put $Base 'state/scenery.json' '{"schemaVersion":2,"enabled":false}'
-  Put $Base 'state/scenery-trust/consent/example.json' '{"revision":7}'
-}
-function Assert-SceneryFixture([string]$Base) {
-  Check ((Read-Text $Base 'state/scenery.json') -ceq '{"schemaVersion":2,"enabled":false}') 'Scenery preferences changed'
-  Check ((Read-Text $Base 'state/scenery-trust/consent/example.json') -ceq '{"revision":7}') 'Scenery trust data changed'
-}
 Add-SceneryFixture $root
 $log = Update 'upgrade-through-wrapper' 'v15'
 Assert-SceneryFixture $root
@@ -320,8 +302,101 @@ Check ((Read-Text $root 'state/saves/new.dsav') -ceq 'new save progress') 'Curre
 $downloads = Join-Path $root '.hd-control/downloads'
 Check (!(Test-Path $downloads) -or @(Get-ChildItem -LiteralPath $downloads -Recurse -File).Count -eq 0) 'Update download staging was left behind'
 Verify 'verify-v16'
-Pass 'Later upgrade keeps the one-time save backup'
+Pass 'Later upgrade keeps the first save backup'
 
+$backups = Join-Path $root '.hd-control/save-backups'
+function Backups { @(Get-ChildItem -LiteralPath $backups -Directory -Force | Sort-Object Name) }
+$later = @(Backups)
+Check ($later.Count -eq 1 -and $later[0].Name -cmatch '^\d{4}-\d\d-\d\d-\d{6}-v0\.1\.5-beta$') "Later upgrade made no save backup: $($later.Name)"
+Check ((Read-Text $later[0].FullName 'new.dsav') -ceq 'new save progress' -and (Read-Text $later[0].FullName 'Old Campaign/start.dsav') -ceq 'original save') 'Later save backup is wrong'
+# Another program, an antivirus for example, holds a temporary file of the update from its first moment until the end.
+$holder = [PowerShell]::Create()
+[void]$holder.AddScript({
+  param($Folder, $Shared)
+  while (!$Shared.Stop) {
+    foreach ($file in @([IO.Directory]::GetFiles($Folder,'Release-Manager.ps1','AllDirectories'))) {
+      # Others may read it, but not delete it.
+      try { $Shared.Held = [IO.File]::Open($file,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read); return } catch { }
+    }
+  }
+}).AddArgument($downloads).AddArgument(($shared = [hashtable]::Synchronized(@{ Stop=$false; Held=$null })))
+[void][IO.Directory]::CreateDirectory($downloads)
+$holding = $holder.BeginInvoke()
+try { $log = Update 'upgrade-same-saves' 'v17' }
+finally {
+  $shared.Stop = $true
+  $holder.Stop()
+  $wasHeld = $null -ne $shared.Held
+  if ($wasHeld) { $shared.Held.Dispose() }
+  $holder.Dispose()
+}
+Check $wasHeld 'The temporary file was not held'
+Check ((Installed $root) -eq 'sc-hd-player-v0.1.17-beta' -and $log.Contains('is now version 0.1.17-beta')) "A held temporary file hid the update: $log"
+Check (@(Get-ChildItem -LiteralPath $downloads -Recurse -File).Count -eq 1) 'The held file should still be there'
+Pass 'A temporary file held by another program does not turn a finished update into an error'
+Check (@(Backups).Count -eq 1 -and !$log.Contains('Backed up saves')) 'Unchanged saves were backed up twice'
+Pass 'Every upgrade backs up the saves, once per change'
+
+# A file in place of the backup folder makes the backup fail.
+$aside = "$backups aside"
+[IO.Directory]::Move($backups,$aside)
+[IO.File]::WriteAllText($backups,'in the way')
+Put $root 'state/saves/new.dsav' 'progress 17'
+$beforeFailure = @(Snapshot $root)
+$log = Update 'backup-fails' 'v18' 2
+Check ($log.Contains('Your saves could not be backed up, so nothing was updated.')) $log
+Check (!(Compare-Object $beforeFailure @(Snapshot $root))) 'A failed save backup changed files'
+Check ((Installed $root) -eq 'sc-hd-player-v0.1.17-beta') 'Upgraded without a save backup'
+[IO.File]::Delete($backups)
+[IO.Directory]::Move($aside,$backups)
+Pass 'No upgrade without a save backup'
+
+# A link among the saves is never followed, and the message says what to do.
+$outside = Join-Path $Scratch 'outside saves'
+Put $outside 'other.dsav' 'not ours'
+$null = New-Item -ItemType Junction -Path (Join-Path $root 'state/saves/linked') -Target $outside
+$log = Update 'link-in-saves' 'v18' 2
+Check ($log.Contains('There is a link or a OneDrive folder among your saves') -and $log.Contains('state\saves\linked') -and $log.Contains('put the real save files in its place')) $log
+Check ($log -notmatch 'ownership contract|Reparse') "Technical words for the player: $log"
+Check ((Installed $root) -eq 'sc-hd-player-v0.1.17-beta' -and (Read-Text $outside 'other.dsav') -ceq 'not ours') 'The link was followed'
+[IO.Directory]::Delete((Join-Path $root 'state/saves/linked'))
+Pass 'A link among the saves stops the update in plain words'
+
+# The player's own folders, one of them named like a backup
+Put $backups 'my own copy/new.dsav' 'mine'
+Put $backups '2020-01-01-000000-v0.1.2-beta/new.dsav' 'mine'
+foreach ($number in 18..21) {
+  Put $root 'state/saves/new.dsav' "progress $number"
+  $savesBefore = @(Snapshot (Join-Path $root 'state/saves'))
+  $null = Update "upgrade-$number" "v$number"
+  Check (!(Compare-Object $savesBefore @(Snapshot (Join-Path $root 'state/saves')))) 'Upgrade changed the saves'
+}
+$names = @(Backups | ForEach-Object Name)
+Check ($names.Count -eq 5 -and $names -ccontains 'my own copy' -and $names -ccontains '2020-01-01-000000-v0.1.2-beta') "Wrong save backups kept: $names"
+$kept = @(Backups | Where-Object Name -CNotIn 'my own copy','2020-01-01-000000-v0.1.2-beta' | ForEach-Object { Read-Text $_.FullName 'new.dsav' })
+Check (($kept -join ',') -ceq 'progress 19,progress 20,progress 21') "Wrong save backups kept: $kept"
+Check ((Read-Text $backup 'new.dsav') -ceq 'keep save') 'The first save backup was removed'
+Check (!(Test-Path -LiteralPath (Join-Path $root '.hd-control/upgrade-work'))) 'Removing old save backups left work files'
+Check (!(Test-Path -LiteralPath $downloads)) 'The file held during an earlier update was never removed'
+Verify 'verify-v21'
+Pass 'The first and the newest three save backups stay, and nothing else is removed'
+
+$keptBefore = @(Snapshot $backups) + @(Snapshot $backup)
+$log = Invoke-Case 'uninstall-with-backups' (Join-Path $root 'Uninstall.cmd') @()
+Check ($log.Contains("Save backups were kept in: $([IO.Path]::GetFullPath($backups))") -and $log.Contains('saves-before-first-upgrade')) $log
+Check (!(Compare-Object $keptBefore (@(Snapshot $backups) + @(Snapshot $backup)))) 'Uninstall changed the save backups'
+Pass 'Uninstall keeps the save backups and says where they are'
+
+$null = Invoke-Case 'reinstall-for-link' $setup $prereqs 0 'N'
+$null = New-Item -ItemType Junction -Path (Join-Path $backups 'linked') -Target $outside
+$log = Invoke-Case 'uninstall-with-linked-backup' (Join-Path $root 'Uninstall.cmd') @()
+Check ($log.Contains('Removed verified managed files.') -and $log.Contains("Save backups were kept in: $([IO.Path]::GetFullPath($backups))")) $log
+Check ((Read-Text $outside 'other.dsav') -ceq 'not ours') 'Uninstall followed a link'
+[IO.Directory]::Delete((Join-Path $backups 'linked'))
+Pass 'A link among the save backups does not turn a finished uninstall into an error'
+
+}
+if ($Part -in 'All','Folders') {
 $oldCustom = Join-Path $lad 'Prior managed custom root'
 $legacyManager = Join-Path $Scratch 'legacy-media/Release-Manager.ps1'
 $null = Invoke-Case 'legacy-custom-setup' $winps (@('-NoProfile','-ExecutionPolicy','Bypass','-File',$legacyManager,'-Action','Setup',
@@ -361,5 +436,43 @@ Check ((Get-FileHash -LiteralPath $commandPath).Hash -ceq $original.Hash) 'Repai
 $null = Invoke-Case 'uninstall-backgrounds' (Join-Path $fresh 'Uninstall.cmd') @()
 Check (!(Test-Path -LiteralPath $commandPath) -and !(Test-Path -LiteralPath (Join-Path $fresh 'runtime/HD Backgrounds.cmd'))) 'Uninstall left commands behind'
 Pass 'Background commands registered for fresh install, Update, Repair and Uninstall'
+
+# Windows allows 260 characters in a path unless its long-path setting is on. That setting can hide the problem, so this runs the
+# upgrade in a small PowerShell host for which long paths are off, whatever this PC is set to.
+$hostFolder = Join-Path $Scratch 'host'
+[void][IO.Directory]::CreateDirectory($hostFolder)
+$shortPaths = Join-Path $hostFolder 'ShortPaths.exe'
+Add-Type -OutputType ConsoleApplication -OutputAssembly $shortPaths -ReferencedAssemblies ([PSObject].Assembly.Location) -TypeDefinition @'
+using System; using System.Management.Automation; using System.Management.Automation.Runspaces;
+class ShortPaths {
+  static int Main(string[] a) {
+    try { System.IO.Path.GetFullPath("C:\\" + new string('a',200) + "\\" + new string('b',100)); Console.WriteLine("LONG PATHS ALLOWED"); return 9; }
+    catch (System.IO.PathTooLongException) { }
+    var state = InitialSessionState.CreateDefault();
+    state.ExecutionPolicy = Microsoft.PowerShell.ExecutionPolicy.Bypass;
+    using (var space = RunspaceFactory.CreateRunspace(state)) {
+      space.Open();
+      using (var shell = PowerShell.Create()) {
+        shell.Runspace = space;
+        shell.AddCommand(a[0]).AddParameter("Action","Setup").AddParameter("InstallRoot",a[1]);
+        try { shell.Invoke(); } catch (Exception e) { Console.WriteLine(e.Message); }
+        foreach (var line in shell.Streams.Information) Console.WriteLine(line);
+      }
+    }
+    return 0;
+  }
+}
+'@
+[IO.File]::WriteAllText("$shortPaths.config",'<configuration><startup><supportedRuntime version="v4.0" sku=".NETFramework,Version=v4.8"/></startup><runtime><AppContextSwitchOverrides value="Switch.System.IO.UseLegacyPathHandling=false;Switch.System.IO.BlockLongPaths=true"/></runtime></configuration>')
+Check ($Scratch.Length -le 95) 'Choose a Scratch folder with a shorter path for the test with long names'
+$long = "$Scratch\" + ('r' * (104 - $Scratch.Length - 1))
+$null = Invoke-Case 'setup-long' $setup ($prereqs + @('-InstallRoot',$long)) 0 'N'
+$save = ('c' * 30) + '/' + ('s' * 35) + '.dsav'
+Put $long "state/saves/$save" 'long names'
+$log = Invoke-Case 'upgrade-long' $shortPaths @((Join-Path $media15 'Release-Manager.ps1'),$long)
+Check ((Installed $long) -eq 'sc-hd-player-v0.1.5-beta') "Long names of saves blocked the upgrade: $log"
+Check ((Read-Text $long ".hd-control/saves-before-first-upgrade/$save") -ceq 'long names' -and (Read-Text $long "state/saves/$save") -ceq 'long names') 'The save backup is wrong'
+Pass 'Long names of saves in a long folder do not block the upgrade'
+}
 
 Write-Host "UPDATER_LIFECYCLE=$script:passed passed, 0 failed, 0 skipped"

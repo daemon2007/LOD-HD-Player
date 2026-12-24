@@ -72,8 +72,8 @@ Explore the full **[Interactive Before / After Drag Showcase →](https://daemon
       <p>Recalibrated battle and unarmed outside-battle models for <b>Dart (V3)</b> and all 8 companions, select story bosses including <b>Fruegel (field)</b>, and <b>HD character &amp; rigid-prop lighting on by default</b> in <code>Play HD</code> (plus the locale-neutral XA Opus fix).</p>
     </td>
     <td width="33.3%" valign="top">
-      <h3>Optional 4K Field Backgrounds</h3>
-      <p>Configure <b>qmqz</b>'s external 4K background pack offline via <code>HD Backgrounds.cmd</code> beside <code>Play HD.cmd</code>, with pinned SHA-256 verification. <code>Play Native.cmd</code> ignores backgrounds and HD models completely.</p>
+      <h3>Optional 4K Backgrounds and Interface</h3>
+      <p>Configure <b>qmqz</b>'s external 4K background pack, plus eight interface mods (title screen, markers, save point glow, battle HUD, HD menus, battle text, HD text and dialogue boxes, chapter titles with Game Over and credits), offline via <code>HD Backgrounds.cmd</code> beside <code>Play HD.cmd</code>, with pinned SHA-256 verification. <code>Play Native.cmd</code> ignores all of them and HD models completely.</p>
     </td>
     <td width="33.3%" valign="top">
       <h3>Custom Weapons &amp; In-Place Updates</h3>
@@ -91,15 +91,21 @@ Explore the full **[Interactive Before / After Drag Showcase →](https://daemon
 3. *(Optional)* **Run `HD Backgrounds.cmd`** in your installed Player folder to configure qmqz's 4K field background pack (see below).
 4. **Launch `Play HD.cmd`** to play in HD, or **`Play Native.cmd`** anytime for original PS1 models and backgrounds.
 
-## Optional 4K Field Backgrounds (Credit: `qmqz`)
+## Optional 4K Backgrounds and Interface Mods (Credit: `qmqz`)
 
-Optional 4K field background artwork is provided separately by **`qmqz`**. All three links below carry the same file:
+Optional 4K field background artwork, eight interface mods and the battle arenas are provided separately by **`qmqz`**. All three links below carry the same file:
 
 - **Official download:** https://drive.google.com/drive/folders/1CxU0UhbBCANn4AnsIKWYmYQwGX2cTgZl
 - **Alternate download (approved by qmqz):** https://drive.google.com/file/d/116NG_674djfnOzG64J9LFJxvcxrS74uX/view
 - **Second alternate download (OneDrive, approved by qmqz):** https://1drv.ms/u/c/b3012d88a0f49a69/IQCChYJ-1MfYTKGD2Kwjxk19AUSH_IOK_4qnl7ZhiYafLEo?e=VddH4W
 
-Extract the pack **outside** your Player folder (do **not** copy its JARs into `state/mods`), open **`HD Backgrounds.cmd`** beside `Play HD.cmd`, select the extracted folder containing `mods`, pick **General** or **All verified**, and click **Save**. Player ships ten pinned SHA-256 fingerprints in `runtime/scenery-seed.json` (and no pack data or JARs); modified modules are flagged **Experimental** and require explicit consent because JARs can run arbitrary Java code with your Windows account permissions. Known limits: visible seams in some areas and higher VRAM usage. Full guide: [External Scenery Guide](docs/external-scenery.md).
+Extract the pack **outside** your Player folder (do **not** copy its JARs into `state/mods`), open **`HD Backgrounds.cmd`** beside `Play HD.cmd`, select the extracted folder containing `mods`, switch on what you want (all off by default): **4K backgrounds**, **HD interface and menus** (title screen, markers, save point glow, battle HUD, HD menus, battle text, HD text and dialogue boxes, chapter titles with Game Over and credits) and **Battle arenas** (HD ground and sky; uses more graphics memory), and click **Save**. Player ships nineteen pinned SHA-256 fingerprints in `runtime/scenery-seed.json` (and no pack data or JARs); modified modules are flagged **Experimental** and require explicit consent because JARs can run arbitrary Java code with your Windows account permissions. Known limits: visible seams in some areas and higher VRAM usage. Full guide: [External Scenery Guide](docs/external-scenery.md).
+
+The window has eight main switches in all, each turning several of the pack's mods on or off together: the three above plus **4K world map**, **Field effects and props**, **Battle spell and light effects**, **Boss effects and some summons** (SummonFX has its own pictures for only some spells and summons) and **Battle screen effects and movies**. All are off by default; the last three battle switches are only lightly tested. Each mod keeps its own fingerprint and approval, and one that is missing, changed or not approved is left out by name while the rest still run. A choice saved earlier that covers only part of a switch keeps working and shows as partly on; the first click turns every available part on, the next turns them all off. The window also carries the same Google Drive and OneDrive backup links, which only open your browser.
+
+The same window (**HD Backgrounds and Extras**) also has an optional **60 FPS (Experimental)** box for smoother HD battles. It is off by default, needs no 4K pack, works only in Play HD and has been tested on one NVIDIA card so far; turn it off if you see problems.
+
+**Thank you, `qmqz`.** All of the 4K backgrounds, the title screen, markers, save point glow, battle HUD, HD menus, battle text, HD text and dialogue boxes, and chapter titles, Game Over and credits are your work, shared with the community: https://github.com/qmqz
 
 <details>
 <summary><b>Requirements, Lighting Options &amp; Known Limits</b></summary>

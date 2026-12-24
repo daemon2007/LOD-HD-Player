@@ -45,7 +45,11 @@ function Get-Ordinary([string]$Path, [switch]$MayBeMissing) {
   for ($at = $full; $at; $at = [IO.Path]::GetDirectoryName($at)) {
     $item = Get-Item -LiteralPath $at -Force -ErrorAction SilentlyContinue
     if ($null -ne $item) {
-      if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Reparse point is outside the supported ownership contract: $at" }
+      if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        $failure = [InvalidOperationException]::new("This is a link or a OneDrive folder, which the Player can't use: $at. Use a normal folder on this PC instead, for example D:\Games.")
+        $failure.Data['link'] = $at
+        throw $failure
+      }
       if ($at -cne $full -and !$item.PSIsContainer) { throw "Parent path is not a directory: $at" }
     } elseif ($at -ceq $full -and !$MayBeMissing) { throw "Path is missing: $full" }
   }

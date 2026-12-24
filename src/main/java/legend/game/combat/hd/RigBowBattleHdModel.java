@@ -41,6 +41,19 @@ final class RigBowBattleHdModel implements HdBattleBody {
   static final long BOW_MASK = (1L << 2) | (1L << 3) | (1L << 4);
   private final Mesh mesh;
   private final MeshObj object;
+  /** Graphics card skinning of this body (null: CPU skinning as before) and the way it was decided on the first draw (see RigBattleHdModel) */
+  private final HdGpuSkin gpu;
+  private Boolean cardMode;
+  /** Smooth battles trial: blends the body, the bow and the string between ticks. Created on the first tick that is drawn more than once. */
+  private HdPoseBlend poseBlend;
+  private float[] palette;
+  private legend.core.renderer.QueuedModelStandard bodyQueued;
+  private final MV blendRoot = new MV();
+  private final Matrix4f blendedBodyWorld = new Matrix4f();
+  /** The bow was drawn by this tick and is blended with it */
+  private boolean bowRecorded;
+  /** Largest distance between the drawing-hand point computed from the palette and the one the tick used (a check of the blend's string target; test aid) */
+  static volatile float drawPointDeviation;
   private final Texture texture;
   private final FieldPartyRigSkin skin;
   private final String fingerprint;
@@ -127,15 +140,15 @@ final class RigBowBattleHdModel implements HdBattleBody {
       }
     }
     this.skin.setReach((rig, model) -> this.reach(model));
-    Texture loaded = null;
-    Mesh made = null;
-    HdBattleProp madeBow = null;
+    // Everything allocated from here on is undone if a later step throws (the card mesh included)
+    final ConstructionScope scope = new ConstructionScope();
     try {
-      if(bowDir != null) {
-        madeBow = HdBattleProp.preferred(bowDir, manifest.get("native_sha256").getAsString(), -1, bind.get("scale").getAsFloat());
-      }
-      loaded = Texture.filteredPng("Battle " + label + " base color", body.resolve("basecolor.png"));
-      made = RENDERER.api().makeMesh("Battle " + label + " HD", VertexOrder.TRIANGLES, legend.game.combat.trellis.HdLighting.vertices(data), data.indices(), true, false, null, BufferUsage.DYNAMIC);
+      this.gpu = scope.add(HdGpuSkin.create(label, charId, this.skin, legend.game.combat.trellis.HdLighting.vertices(data), data.indices()), HdGpuSkin::delete);
+      final HdBattleProp madeBow = bowDir != null
+        ? scope.add(HdBattleProp.preferred(bowDir, manifest.get("native_sha256").getAsString(), -1, bind.get("scale").getAsFloat()), HdBattleProp::delete)
+        : null;
+      final Texture loaded = scope.add(Texture.filteredPng("Battle " + label + " base color", body.resolve("basecolor.png")), Texture::delete);
+      final Mesh made = scope.add(RENDERER.api().makeMesh("Battle " + label + " HD", VertexOrder.TRIANGLES, legend.game.combat.trellis.HdLighting.vertices(data), data.indices(), true, false, null, BufferUsage.DYNAMIC), Mesh::delete);
       int offset = 0;
       final int[] sizes = {4, 3, 2, 1, 1, 4, 1};
       for(int i = 0; i < sizes.length; i++) {
@@ -146,16 +159,9 @@ final class RigBowBattleHdModel implements HdBattleBody {
       this.mesh = made;
       this.texture = loaded;
       this.bow = madeBow;
+      scope.commit();
     } catch(final Throwable t) {
-      if(madeBow != null) {
-        madeBow.delete();
-      }
-      if(made != null) {
-        made.delete();
-      }
-      if(loaded != null) {
-        loaded.delete();
-      }
+      scope.rollback();
       throw t;
     }
   }
@@ -208,13 +214,43 @@ final class RigBowBattleHdModel implements HdBattleBody {
     if(legend.game.devbridge.DevBridge.ON) {
       legend.game.devbridge.BattleDrawPublisher.publish(this.charId, this.label, 3, this.fingerprint, this.nativeParts, model, this.bow != null, false, this.live);
     }
-    this.skin.apply(model, this.mesh.vertices());
+    final boolean useCard = this.cardSkinning();
+    if(useCard) {
+      this.skin.solve(model);
+    } else {
+      this.skin.apply(model, this.mesh.vertices());
+    }
     if(legend.game.devbridge.DevBridge.ON && this.live != null) {
       this.live.afterApply();
     }
-    this.mesh.update();
+    // On an interpolated tick the first drawn frame uploads the mesh itself (blended, or exact if it cannot blend)
+    final boolean deferUpload = !useCard && this.poseBlend != null && RENDERER.isInterpolating() && this.blendsPose();
+    if(!useCard && !deferUpload) {
+      this.mesh.update();
+    }
     this.world.set(this.root).setTranslation(this.root.transfer);
-    final var queued = legend.game.combat.trellis.HdLighting.queueStandard(RENDERER, this.object, this.world, this.root).texture(this.texture, 0).depthOffset(HdRenderContext.depthOffset(model));
+    final legend.core.renderer.QueuedModelStandard queued;
+    if(useCard) {
+      if(this.palette == null) {
+        this.palette = new float[this.skin.joints() * 21];
+      }
+
+      this.skin.capturePalette(this.palette);
+      final legend.core.renderer.QueuedModelSkinned skinned = legend.game.combat.trellis.HdLighting.queueSkinned(RENDERER, this.gpu.object, this.world, this.root);
+      skinned.palette(this.palette, this.skin.joints());
+      queued = skinned;
+
+      if(HdGpuSkin.COMPARE) {
+        // The same pose skinned on the CPU, drawn as a second copy of the body; only one of the two shows at a time
+        skinned.hideWhen(() -> !HdGpuSkin.compareShowCard);
+        this.skin.skinPalette(this.palette, this.mesh.vertices());
+        this.mesh.update();
+        legend.game.combat.trellis.HdLighting.queueStandard(RENDERER, this.object, this.world, this.root).texture(this.texture, 0).depthOffset(HdRenderContext.depthOffset(model)).hideWhen(() -> HdGpuSkin.compareShowCard);
+      }
+    } else {
+      queued = legend.game.combat.trellis.HdLighting.queueStandard(RENDERER, this.object, this.world, this.root);
+    }
+    queued.texture(this.texture, 0).depthOffset(HdRenderContext.depthOffset(model));
     if(useScissor) {
       queued.scissor(scissor);
     }
@@ -227,6 +263,147 @@ final class RigBowBattleHdModel implements HdBattleBody {
     if(this.bow != null && propVisible) {
       this.bow.queue(model, useScissor, scissor, this.drawPoint(), this.holding ? this.palm() : null);
     }
+    this.recordPoseBlend(queued, this.bow != null && propVisible && this.bow.queuedThisTick());
+    if(deferUpload) {
+      this.poseBlend.deferUpload();
+      RENDERER.deferUpload(this.poseBlend::flushUpload);
+    }
+  }
+
+  /** Decided once, on the first draw (see RigBattleHdModel.cardSkinning). The bow class has no capture or measuring telemetry; the live bridge needs the CPU vertices. */
+  private boolean cardSkinning() {
+    if(this.cardMode == null) {
+      this.cardMode = this.gpu != null && this.live == null && this.skin.canSolveOnly() && RENDERER.enableSkinning();
+      org.apache.logging.log4j.LogManager.getLogger(RigBowBattleHdModel.class).info("{}: skinned on the {}", this.label, this.cardMode ? "graphics card" : "CPU");
+    }
+
+    return this.cardMode && this.live == null;
+  }
+
+  @Override
+  public boolean blendsPose() {
+    return !this.skin.usesDualQuaternion();
+  }
+
+  /** The drawing-hand point of a frame from its root transform and joint palette: the same point {@link #drawPoint} finds from the rig, for a blended pose */
+  private Vector3f drawPointOf(final Matrix4f root, final float[] palette) {
+    return drawPointOf(root, palette, this.drawJoints, this.drawPivots);
+  }
+
+  static Vector3f drawPointOf(final Matrix4f root, final float[] palette, final int[] drawJoints, final Vector3f[] drawPivots) {
+    final Vector3f sum = new Vector3f();
+    for(int i = 0; i < drawJoints.length; i++) {
+      final int a = drawJoints[i] * 21;
+      final Vector3f p = drawPivots[i];
+      sum.add(palette[a] * p.x + palette[a + 1] * p.y + palette[a + 2] * p.z + palette[a + 3],
+        palette[a + 4] * p.x + palette[a + 5] * p.y + palette[a + 6] * p.z + palette[a + 7],
+        palette[a + 8] * p.x + palette[a + 9] * p.y + palette[a + 10] * p.z + palette[a + 11]);
+    }
+
+    return root.transformPosition(sum.div(drawJoints.length));
+  }
+
+  /** Smooth battles trial: hands this tick's pose to the blender, which draws the in-between frames. The bow follows the holding hand and its string is rebuilt for each frame. */
+  private void recordPoseBlend(final legend.core.renderer.QueuedModelStandard queued, final boolean bowDrawn) {
+    if(!RENDERER.isInterpolating() || !this.blendsPose()) {
+      if(this.poseBlend != null) {
+        this.poseBlend.forget();
+      }
+
+      return;
+    }
+
+    if(this.palette == null) {
+      this.palette = new float[this.skin.joints() * 21];
+    }
+
+    if(this.poseBlend == null) {
+      this.poseBlend = new HdPoseBlend(new HdPoseBlend.Rig() {
+        @Override
+        public int joints() {
+          return RigBowBattleHdModel.this.skin.joints();
+        }
+
+        @Override
+        public Vector3f pivot(final int joint) {
+          return RigBowBattleHdModel.this.skin.pivotOf(joint);
+        }
+
+        @Override
+        public int parent(final int joint) {
+          return RigBowBattleHdModel.this.skin.parentOf(joint);
+        }
+
+        @Override
+        public int[] order() {
+          return RigBowBattleHdModel.this.skin.jointOrder();
+        }
+
+        @Override
+        public void skin(final float[] palette, final float[] vertices) {
+          RigBowBattleHdModel.this.skin.skinPalette(palette, vertices);
+        }
+      }, this.mesh.vertices(), new HdPoseBlend.Output() {
+        @Override
+        public void upload() {
+          RigBowBattleHdModel.this.mesh.update();
+        }
+
+        @Override
+        public boolean skinsOnCard() {
+          return RigBowBattleHdModel.this.cardMode == Boolean.TRUE;
+        }
+
+        @Override
+        public void palette(final float[] palette) {
+          if(RigBowBattleHdModel.this.bodyQueued instanceof final legend.core.renderer.QueuedModelSkinned skinned) {
+            skinned.palette(palette, RigBowBattleHdModel.this.skin.joints());
+          }
+
+          if(HdGpuSkin.COMPARE) {
+            // Test aid: the CPU twin of the body shows the same blended pose
+            RigBowBattleHdModel.this.skin.skinPalette(palette, RigBowBattleHdModel.this.mesh.vertices());
+            RigBowBattleHdModel.this.mesh.update();
+          }
+        }
+
+        @Override
+        public void body(final Matrix4f world) {
+          RigBowBattleHdModel.this.blendedBodyWorld.set(world);
+          RigBowBattleHdModel.this.blendRoot.set(world);
+          RigBowBattleHdModel.this.blendRoot.transfer.set(world.m30(), world.m31(), world.m32());
+          RigBowBattleHdModel.this.bodyQueued.blendTransform(world);
+          RigBowBattleHdModel.this.bodyQueued.relight(RigBowBattleHdModel.this.blendRoot);
+        }
+
+        @Override
+        public void weapon(final Matrix4f world) {
+          RigBowBattleHdModel.this.bow.blendBow(world, RigBowBattleHdModel.this.blendedBodyWorld);
+        }
+
+        @Override
+        public void frame(final Matrix4f root, final float[] palette) {
+          if(RigBowBattleHdModel.this.bowRecorded) {
+            // The string follows the drawing hand of this very frame, in this frame's bow transform
+            RigBowBattleHdModel.this.bow.blendString(RigBowBattleHdModel.this.drawPointOf(root, palette));
+          }
+        }
+      });
+    }
+
+    this.poseBlend.label = this.label;
+    this.bodyQueued = queued;
+    this.bowRecorded = bowDrawn;
+    this.skin.capturePalette(this.palette);
+    if(bowDrawn) {
+      final float deviation = this.drawPointOf(this.world, this.palette).distance(this.drawPoint());
+      if(deviation > drawPointDeviation) {
+        drawPointDeviation = deviation;
+      }
+    }
+
+    this.poseBlend.record(RENDERER.interpolationTick() + 1, this.palette, this.world, bowDrawn ? this.bow.drawnWorld() : null, bowDrawn && this.holding ? this.holdJoints[1] : -1);
+    RENDERER.addPoseBlender(this.poseBlend);
   }
 
   private Vector3f jointPoint(final int slot) {
@@ -319,11 +496,18 @@ final class RigBowBattleHdModel implements HdBattleBody {
 
   @Override
   public void delete() {
+    if(this.poseBlend != null) {
+      org.apache.logging.log4j.LogManager.getLogger(RigBowBattleHdModel.class).info("{}: smooth battles: {} ticks blended, {} snapped (last reason: {}); largest drawing-hand point deviation {} units",
+        this.label, this.poseBlend.blendedTicks, this.poseBlend.snappedTicks, this.poseBlend.snapReason(), drawPointDeviation);
+    }
     if(this.live != null) {
       this.live.close();
     }
     if(this.bow != null) {
       this.bow.delete();
+    }
+    if(this.gpu != null) {
+      this.gpu.delete();
     }
     this.object.delete();
     this.texture.delete();
