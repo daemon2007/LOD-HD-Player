@@ -130,6 +130,12 @@ html[lang="zh-Hans"] .preview-zh { display: none; }
 html[lang="zh-Hans"] [data-show="en"],
 html:not([lang="zh-Hans"]) [data-show="zh"] { display: none !important; }
 
+/* The Chinese page shows the Chinese edition right below the title; the English page keeps it last. */
+html[lang="zh-Hans"] main { display: flex; flex-direction: column; }
+html[lang="zh-Hans"] main > .hero { order: -2; }
+html[lang="zh-Hans"] main > #chinese { order: -1; }
+html[lang="zh-Hans"] .nav-links a[href="#chinese"] { order: -1; }
+
 /* BUTTONS */
 .btn {
   display: inline-flex;
@@ -290,6 +296,8 @@ html[lang="zh-Hans"] .hero-backdrop {
   color: var(--muted);
   margin: 0;
 }
+
+.hero-footnote.version-note { color: var(--text); margin-bottom: 8px; }
 
 /* SECTIONS */
 .section { padding: 84px 0; }
