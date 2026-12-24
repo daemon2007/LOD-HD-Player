@@ -127,6 +127,8 @@ html[lang="zh-Hans"] {
   --font-sans: 'Inter', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
 }
 html[lang="zh-Hans"] .preview-zh { display: none; }
+html[lang="zh-Hans"] [data-show="en"],
+html:not([lang="zh-Hans"]) [data-show="zh"] { display: none !important; }
 
 /* BUTTONS */
 .btn {
@@ -805,6 +807,8 @@ html[lang="zh-Hans"] .preview-zh { display: none; }
 
 .preview-card img { height: auto; }
 .section-head .preview-zh { margin-top: 8px; }
+.section-head .edition-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
+.install-notes { margin-bottom: 72px; }
 .preview-note { margin: 16px 0 0; color: var(--muted); font-size: 0.87rem; }
 
 /* The full menu needs the room of the small download button */

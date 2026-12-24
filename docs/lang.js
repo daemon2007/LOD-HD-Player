@@ -1,7 +1,8 @@
 /* 中文 | English. The page is written in English. This file holds the Chinese text for each English text.
    If an English text changes and its translation does not, visitors see the new English, never old Chinese.
    {v} is a version number such as v0.1.9-beta, so a new version number needs no new translation.
-   {0} is the first element inside the English text, unchanged; {0|文字} is that element with Chinese text. */
+   {0} is the first element inside the English text, unchanged; {0|文字} is that element with Chinese text.
+   Parts with data-show="zh" or data-show="en" in index.html appear in one language only and aren't translated here. */
 (function () {
   const zh = {
     'LOD HD Player — The Legend of Dragoon Community Remaster': 'LOD HD Player：《龙骑士传说》玩家自制高清版',
@@ -14,16 +15,12 @@
     'Quick Start': '快速开始',
     'Ecosystem': '相关项目',
     'Chinese Edition': '中文版',
-    'Download {v}': '下载英文版 {v}',
 
     'Community Beta · Built on Severed Chains 3.0.0': '{0}社区测试版 · 基于 Severed Chains 3.0.0',
     'The Legend of Dragoon,Reimagined in HD.': '龙骑士传说{0}{1|高清重现}',
     'Experience all 9 playable heroes with high-definition character models, custom weapons, and instant one-click Native PS1 fallback on Windows x64.': '9 位主角全部换上高清模型，还有高清武器，并可随时一键切换回 PS1 原版画面。适用于 64 位 Windows。',
-    'Download Player {v} {size}': '{0}下载英文版 Player {v}{1}',
     'Compare Native vs. HD': '对比原版与高清',
     'Watch Demo': '{0}观看演示',
-    'New in {v}: Setup recovers from an unfinished install, bug fixes, safer saves, and the first three HD villagers. See what changed.': '<strong>{v} 新内容：</strong>安装中断后可以继续，修复了一些问题，存档更安全，并加入了最先完成的三位高清村民。{1|查看更新内容（英文）}。',
-    'Windows 10/11 64-bit · Unofficial, noncommercial fan project · No PS1 game data included (supply your own NTSC-U discs).': 'Windows 10/11 64 位 · 非官方、非商业的爱好者项目 · 不含任何 PS1 游戏数据，需要自备美版（NTSC-U）光盘，游戏文字为英文。',
 
     'Interactive 4K Comparison': '4K 画面对比',
     'Drag to Compare Native PS1 vs. HD': '拖动滑块，对比 PS1 原版与高清版',
@@ -74,12 +71,12 @@
     'One-Click Native PS1 Fallback': '一键切换回 PS1 原版',
     'Launch Play HD.cmd for remastered models or Play Native.cmd anytime to return to original PS1 models while sharing the same saves safely.': '用 {0} 启动高清版，用 {1} 随时回到 PS1 原版模型。两者共用同一份存档。',
     'Managed Installs & Updater': '安装与更新',
-    'Installs cleanly into %LOCALAPPDATA%\\LOD HD Player, offers automatic save migration from earlier betas, and supports in-place upgrades via Update.cmd.': '默认安装到 {0}，可以自动转移旧测试版的存档，并可用 {1} 直接更新。',
+    'Installs cleanly into %LOCALAPPDATA%\\LOD HD Player, offers automatic save migration from earlier betas, and supports in-place upgrades via Update.cmd.': '英文版默认安装到 {0}，可以自动转移旧测试版的存档，并可用 {1} 直接更新。中文版请运行新压缩包里的 Setup 来更新，存档会保留。',
     'Custom Models, Weapons & Fixes': '自制模型、武器与修正',
     'Drop community .animcorr.json animation corrections into state/corrections or build custom character and weapon/bow packages with LOD Character Studio {v}.': '把玩家制作的 {0} 动作修正文件放进 {1}，或用 LOD Character Studio {v} 制作自己的角色、武器和弓。',
 
-    'Get Playing in Minutes': '马上开始',
-    'Quick Start (Windows 10/11 x64)': '快速开始（Windows 10/11 64 位）',
+    'Get Playing in Minutes': '英文版 Player',
+    'Quick Start (Windows 10/11 x64)': '英文版安装步骤（Windows 10/11 64 位）',
     'Uses built-in Windows PowerShell — no extra PowerShell install required. You supply your own 4 NTSC-U PS1 discs or an existing Severed Chains files folder.': '使用 Windows 自带的 PowerShell，不需要另外安装。你需要自备四张美版（NTSC-U）PS1 光盘，或已有的 Severed Chains {0} 文件夹。汉化版光盘不能用于这个版本，安装程序目前是英文。',
     'Prepare Prerequisites': '准备所需程序',
     'Unzip official Severed Chains 3.0.0 into its own folder. Have Java 25 (x64) ready (reused automatically if already installed).': '下载官方的 {0}，解压到单独的文件夹。再准备好 {1|Java 25（64 位）}，如果已经安装，会自动使用。',
@@ -103,9 +100,11 @@
     'Install & play guides, Studio First Steps, known limitations, and contributor onboarding.': '安装与游玩指南、Studio 入门、已知问题，以及参与制作的说明（英文）。',
     'Open repository →': '打开项目 →',
 
-    'In Testing': '测试中',
+    'Public Beta': '公开测试版',
     'The Chinese Edition': '中文版',
-    'A separate, experimental build plays the Simplified Chinese fan translation with HD characters. You need your own images (BIN files) of the four translated discs, SCPS-10119 to SCPS-10122; no game files are included or offered here. It is in small-scale testing and cannot be downloaded yet. The Player on this page needs NTSC-U discs and shows English text.': '我们另外做了一个实验版本，可以在高清角色画面下游玩简体中文汉化版。你需要自备四张汉化版光盘的镜像（BIN 文件，SCPS-10119 至 SCPS-10122），我们不提供任何游戏文件。目前只在小范围测试，还不能下载。本页提供下载的 Player 需要美版光盘，游戏文字是英文。',
+    'A separate build plays the Simplified Chinese fan translation with HD characters. You need your own images (BIN files) of the four translated discs, SCPS-10119 to SCPS-10122; no game files are included or offered here. This is its first public beta, and nobody has played it from start to finish, so save often.': '中文版可以在高清角色画面下游玩简体中文汉化版。你需要自备四张汉化版光盘的镜像（BIN 文件，SCPS-10119 至 SCPS-10122），我们不提供任何游戏文件。这是第一个公开测试版，还没有人从头到尾通关测试过，请经常存档。',
+    'Download the Chinese Edition': '下载中文版',
+    'Project page': '项目主页',
     'Four opening scenes with Chinese dialogue: Rose on a cliff watching Feyrbrand, Dart facing two mounted soldiers in the forest, Rose beside a glowing light, and Dart on a forest path': '四个带中文对话的开场画面：罗丝在悬崖上看着菲尔布兰德，达特在森林里面对两名骑兵，罗丝站在光芒旁，达特走在林间小路上',
     'Opening Scenes': '开场剧情',
     'Rose and Dart in the opening story, with Chinese speech boxes. Select the image to view it full size.': '开场剧情中的罗丝和达特，对话为中文。点击图片可以查看大图。',
