@@ -1,0 +1,7 @@
+{
+  "product": { "en": "LOD HD Player" },
+  "repository": "daemon2007/LOD-HD-Player",
+  "releasePrefix": "sc-hd-player-v",
+  "assetPrefix": "LOD-HD-Player-v",
+  "languages": ["en"]
+}

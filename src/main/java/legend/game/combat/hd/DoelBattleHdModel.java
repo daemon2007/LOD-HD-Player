@@ -72,6 +72,12 @@ final class DoelBattleHdModel implements HdBattleBody {
     this.body.queue(model, useScissor, scissor, false);
   }
 
+  /** The swords are native parts drawn next to the body, and move like its hands only if they are blended as the body is */
+  @Override
+  public boolean blendsPose() {
+    return this.body.blendsPose();
+  }
+
   @Override
   public void delete() {
     this.body.delete();

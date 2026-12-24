@@ -60,10 +60,17 @@ final class ReleaseGfxCoverageTest {
       }
       final byte[] data = Files.readAllBytes(file);
       final String want = pinned.get(name).getAsString();
-      if(!want.equals(sha256(data)) && !want.equals(sha256(withLineEnding(data, false))) && !want.equals(sha256(withLineEnding(data, true)))) {
+      // Only text files may differ in line endings; a binary file (png, mp4) must match byte for byte.
+      final boolean text = name.endsWith(".vsh") || name.endsWith(".fsh") || name.endsWith(".gsh") || name.endsWith(".json");
+      if(!want.equals(sha256(data)) && !(text && (want.equals(sha256(withLineEnding(data, false))) || want.equals(sha256(withLineEnding(data, true)))))) {
         problems.add("differs from the catalog pin: " + name);
       }
     }
     assertEquals(List.of(), problems);
+  }
+
+  @Test
+  void theCardSkinningShaderIsPinned() throws IOException {
+    assertTrue(stateFiles().has("gfx/shaders/skinned.vsh"), "gfx/shaders/skinned.vsh must be in the release catalog");
   }
 }

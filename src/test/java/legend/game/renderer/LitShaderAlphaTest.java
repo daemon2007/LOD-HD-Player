@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class LitShaderAlphaTest {
   @Test
   void everyLitBranchWritesAlpha() throws IOException {
-    for(final String name : List.of("battle_tmd", "standard", "tmd")) {
+    for(final String name : List.of("battle_tmd", "skinned", "standard", "tmd")) {
       final List<String> lines = Files.readAllLines(Path.of("gfx", "shaders", name + ".vsh"));
       int rgbWrites = 0;
 

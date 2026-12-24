@@ -1,0 +1,255 @@
+# Getting the ZIP of a release: one the player already has, or a download that shows its progress, tries again after a dropped
+# connection and continues where it stopped, also on another day. Nothing is used before its size and SHA-256 match latest.json.
+$downloadPauses = 1,2,5,10,20  # seconds before each new try
+$downloadStallMs = 30000
+
+# The unfinished file is named after the SHA-256 of the whole ZIP, so it can only ever continue that same ZIP.
+function Get-PartialDownload([string]$Control, $Manifest) { Get-Member $Control "downloads/$($Manifest.sha256).partial" }
+
+function Get-FileLength([string]$Path) { if ([IO.File]::Exists($Path)) { [IO.FileInfo]::new($Path).Length } else { [long]0 } }
+
+function Remove-PartialDownloads([string]$Control, [string]$Except = '') {
+  $folder = Get-Member $Control 'downloads'
+  if (![IO.Directory]::Exists($folder)) { return }
+  foreach ($file in (Get-ChildItem -LiteralPath $folder -File -Force)) {
+    if ($file.Name -cnotmatch '^[0-9a-f]{64}\.partial$' -or $file.FullName -ieq $Except) { continue }
+    # It may be held for a moment by an antivirus program. The next update removes it then.
+    try { [IO.File]::Delete($file.FullName) } catch { }
+  }
+  Remove-EmptyDirectory $folder
+}
+
+# Where a player who downloaded the ZIP in a browser has it.
+function Get-ReleaseZipFolders([string]$Root) {
+  try {
+    $folders = Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders' -ErrorAction Stop
+    $downloads = [string]$folders.'{374DE290-123F-4565-9164-39C4925E467B}'
+  } catch { $downloads = '' }
+  if (!$downloads) { $downloads = Join-Path $env:USERPROFILE 'Downloads' }
+  return @($downloads,[IO.Path]::GetDirectoryName($Root)) | Where-Object { $_ }
+}
+
+# The player's own ZIP, only with the exact name, size and SHA-256. It is read where it is, and never moved, changed or deleted.
+function Find-ReleaseZip($Manifest, [string]$Root, [string[]]$Folders) {
+  foreach ($folder in $Folders) {
+    try {
+      $path = [IO.Path]::Combine($folder,$Manifest.asset_name)
+      if (![IO.File]::Exists($path) -or [IO.FileInfo]::new($path).Length -ne $Manifest.bytes) { continue }
+      $path = Get-Ordinary $path
+      Assert-Separate $Root $path
+      if (Test-Exact $path $Manifest) { return $path }
+    } catch { }
+  }
+  return ''
+}
+
+# Waits in short steps, so that the player can stop a download that hangs.
+function Wait-Download($Task, [scriptblock]$Cancelled) {
+  $clock = [Diagnostics.Stopwatch]::StartNew()
+  while (!$Task.Wait(200)) {
+    if (& $Cancelled) { throw [OperationCanceledException]::new('The download was stopped.') }
+    if ($clock.ElapsedMilliseconds -gt $downloadStallMs) { throw [IO.IOException]::new('The connection stopped sending data.') }
+  }
+}
+
+function Find-InnerException($Exception, [type]$Kind) {
+  for ($inner = $Exception; $inner; $inner = $inner.InnerException) { if ($inner -is $Kind) { return $inner } }
+}
+
+# The Windows error only goes to the text window, for a bug report.
+function Stop-NotWritten([string]$Reason) {
+  if (Test-UpdateReader) { [Console]::WriteLine() }
+  Write-Host "Could not write the download: $Reason"
+  Stop-Update 'notWritten'
+}
+
+# One connection: adds what it receives to the partial file. Always starts from the address in latest.json, because the file
+# server's address is only valid for a short time.
+function Receive-ZipPart($Manifest, [string]$Path, [scriptblock]$Progress, [scriptblock]$Cancelled) {
+  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+  [long]$total = $Manifest.bytes
+  [long]$have = Get-FileLength $Path
+  $uri = [uri]$Manifest.download_url
+  for ($hop = 0; $hop -lt 3; $hop++) {
+    $request = [Net.HttpWebRequest]::CreateHttp($uri)
+    $request.AllowAutoRedirect = $false
+    $request.ReadWriteTimeout = $downloadStallMs
+    $request.UserAgent = 'LOD-HD-Player'
+    if ($have) { $request.AddRange($have) }
+    $response = $null
+    try {
+      $pending = $request.GetResponseAsync()
+      Wait-Download $pending $Cancelled
+      $response = $pending.Result
+      $status = [int]$response.StatusCode
+      if ($status -in 301,302,303,307,308) {
+        $next = [uri]::new($uri,[string]$response.Headers['Location'])
+        if (!(Test-ReleaseRedirect $uri $next $Manifest.asset_name)) { throw 'Release server redirected outside the pinned GitHub asset endpoints.' }
+        $uri = $next
+        continue
+      }
+      if ($status -eq 206) {
+        if ([string]$response.Headers['Content-Range'] -cne "bytes $have-$($total - 1)/$total") { throw [IO.IOException]::new('The server continued at the wrong place.') }
+      } elseif ($status -eq 200) {
+        if ($response.ContentLength -ne -1 -and $response.ContentLength -ne $total) { throw [IO.IOException]::new('The server sent a file of another size.') }
+        # The server ignored the request to continue, so this is the whole file again.
+        $have = 0
+      } else { throw [IO.IOException]::new("Unexpected answer from the server: $status") }
+      try { $file = [IO.File]::Open($Path,[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::Write,[IO.FileShare]::Read) }
+      catch {
+        # Another program may hold it only for a moment, so this is tried again like a dropped connection.
+        $_.Exception.Data['file'] = $true
+        throw $_.Exception
+      }
+      try {
+        $file.SetLength($have)
+        [void]$file.Seek(0,[IO.SeekOrigin]::End)
+        $incoming = $response.GetResponseStream()
+        $buffer = [byte[]]::new(128KB)
+        [long]$unsafe = 0
+        while ($have -lt $total) {
+          $chunk = $incoming.ReadAsync($buffer,0,[int][Math]::Min($buffer.Length,$total - $have))
+          Wait-Download $chunk $Cancelled
+          $count = $chunk.Result
+          if ($count -le 0) { throw [IO.IOException]::new('The connection ended too early.') }
+          try {
+            $file.Write($buffer,0,$count)
+            $unsafe += $count
+            # On the disk now and then, so that a power cut costs little.
+            if ($unsafe -ge 32MB) { $file.Flush($true); $unsafe = 0 }
+          } catch {
+            $disk = Find-InnerException $_.Exception ([IO.IOException])
+            if ($disk -and ($disk.HResult -band 0xFFFF) -in 39,112) { Stop-Update 'diskFull' }
+            Stop-NotWritten $_.Exception.Message
+          }
+          $have += $count
+          & $Progress $have
+          if (& $Cancelled) { throw [OperationCanceledException]::new('The download was stopped.') }
+        }
+        $file.Flush($true)
+      } finally { $file.Dispose() }
+      return
+    } finally {
+      $request.Abort()
+      if ($response) { $response.Dispose() }
+    }
+  }
+  throw 'Release server returned too many redirects.'
+}
+
+# Leaves the whole, checked ZIP at $Path. $Report gets @{ State; Received; Total; Speed; SecondsLeft; Wait } with State downloading,
+# waiting or checking. After $Cancelled returns true, or when nothing helps, the part received so far stays for the next time.
+function Receive-ReleaseZip($Manifest, [string]$Path, [scriptblock]$Report, [scriptblock]$Cancelled) {
+  [long]$total = $Manifest.bytes
+  $clock = [Diagnostics.Stopwatch]::StartNew()
+  $meter = @{ Points=[Collections.Generic.Queue[object]]::new(); Shown=[long]-1000 }
+  $progress = {
+    param([long]$Received)
+    $now = $clock.ElapsedMilliseconds
+    if ($now - $meter.Shown -lt 500 -and $Received -lt $total) { return }
+    $meter.Shown = $now
+    $meter.Points.Enqueue(@($now,$Received))
+    # The speed of the last ten seconds
+    while ($meter.Points.Count -gt 2 -and $now - $meter.Points.Peek()[0] -gt 10000) { [void]$meter.Points.Dequeue() }
+    $first = $meter.Points.Peek()
+    $speed = if ($now -gt $first[0]) { ($Received - $first[1]) * 1000 / ($now - $first[0]) } else { 0 }
+    & $Report @{ State='downloading'; Received=$Received; Total=$total; Speed=$speed; SecondsLeft=$(if ($speed -gt 0) { ($total - $Received) / $speed } else { -1 }); Wait=0 }
+  }
+  $tries = 0
+  $again = $false
+  while ($true) {
+    $before = Get-FileLength $Path
+    if ($before -gt $total) { [IO.File]::Delete($Path); $before = [long]0 }
+    if ($before -lt $total) {
+      $meter.Points.Clear()
+      try { Receive-ZipPart $Manifest $Path $progress $Cancelled }
+      catch {
+        $problem = $_.Exception
+        if ($problem.Data['update']) { throw }
+        $now = Get-FileLength $Path
+        if (Find-InnerException $problem ([OperationCanceledException])) { Stop-Update 'stopped' -NoManual }
+        $web = Find-InnerException $problem ([Net.WebException])
+        if ($web -and $web.Response) {
+          $status = [int]([Net.HttpWebResponse]$web.Response).StatusCode
+          $web.Response.Dispose()
+          if ($status -in 404,410) { Stop-Update 'zipMissing' }
+          # The partial file and the server don't fit together.
+          if ($status -eq 416) { [IO.File]::Delete($Path) }
+        }
+        # A connection that keeps dropping but still gets ahead may go on.
+        if ($now - $before -ge 1MB) { $tries = 0 }
+        if ($tries -ge $downloadPauses.Count -and $problem.Data['file']) { Stop-NotWritten $problem.Message }
+        if ($tries -ge $downloadPauses.Count) { Stop-Update 'dropped' @([int][Math]::Floor($now / 1MB)) }
+        $pause = $downloadPauses[$tries++]
+        & $Report @{ State='waiting'; Received=$now; Total=$total; Speed=0; SecondsLeft=-1; Wait=$pause }
+        $wait = [Diagnostics.Stopwatch]::StartNew()
+        while ($wait.Elapsed.TotalSeconds -lt $pause) {
+          if (& $Cancelled) { Stop-Update 'stopped' -NoManual }
+          [Threading.Thread]::Sleep(100)
+        }
+        continue
+      }
+    }
+    & $Report @{ State='checking'; Received=$total; Total=$total; Speed=0; SecondsLeft=0; Wait=0 }
+    if (Test-Exact $Path $Manifest) { return }
+    # Something changed the file on the way, or an old part was damaged. One fresh download, then no more.
+    [IO.File]::Delete($Path)
+    if ($again) { Stop-Update 'wrongFile' }
+    $again = $true
+    $tries = 0
+  }
+}
+
+# ---- Progress and stopping in the text window ----
+
+function Format-DownloadProgress($Step) {
+  $percent = [int][Math]::Floor($Step.Received * 100 / $Step.Total)
+  $done = [int][Math]::Floor($Step.Received / 1MB)
+  $all = Get-Megabytes $Step.Total
+  switch ($Step.State) {
+    'waiting' { return @(Get-UpdateText 'waiting' @($percent,$Step.Wait))[0] }
+    'checking' { return @(Get-UpdateText 'checking')[0] }
+  }
+  $speed = ($Step.Speed / 1MB).ToString('0.0',[Globalization.CultureInfo]::InvariantCulture)
+  if ($Step.SecondsLeft -lt 0) { return @(Get-UpdateText 'progress' @($percent,$done,$all,$speed))[0] }
+  if ($Step.SecondsLeft -lt 60) { return @(Get-UpdateText 'progressSeconds' @($percent,$done,$all,$speed,[int][Math]::Ceiling($Step.SecondsLeft)))[0] }
+  return @(Get-UpdateText 'progressMinutes' @($percent,$done,$all,$speed,[int][Math]::Ceiling($Step.SecondsLeft / 60)))[0]
+}
+
+# One line that is written over. Chinese letters are two columns wide.
+function Show-DownloadProgress($Step) {
+  if (!(Test-UpdateReader)) { return }
+  $text = Format-DownloadProgress $Step
+  $width = 0
+  foreach ($letter in $text.ToCharArray()) { $width += $(if ([int]$letter -ge 0x1100) { 2 } else { 1 }) }
+  # Not [Console]::Write, which turns Chinese letters into question marks on a Windows in another language.
+  try { $Host.UI.Write("`r" + $text + (' ' * [Math]::Max(0,[Console]::WindowWidth - 1 - $width))) } catch { }
+}
+
+function Test-DownloadStopped {
+  if (!(Test-UpdateReader)) { return $false }
+  if ((Read-UpdateButton) -ceq 'cancel') { return $true }
+  while ([Console]::KeyAvailable) { if ([Console]::ReadKey($true).Key -eq 'Escape') { return $true } }
+  return $false
+}
+
+# Offers to delete what an unfinished download left. Keeping it is the default.
+function Read-PartialChoice([string]$Control, $Manifest) {
+  $partial = Get-PartialDownload $Control $Manifest
+  $length = Get-FileLength $partial
+  if (!$length -or !(Test-UpdateReader)) { return }
+  if ($updateWindow.Process) {
+    $page = New-UpdatePage 'winStopped' @() @((New-UpdateButton 'delete' 'winDelete'),(New-UpdateButton 'keep' 'winKeep' -Main)) 'keep'
+    $page.lines = @(foreach ($line in (Get-UpdateText 'winPart' @((Get-Megabytes $length)))) { @{ text=$line; sub='' } })
+    $choice = Read-UpdatePage $page
+    if ($choice) {
+      $updateWindow.Told = $true
+      if ($choice -ceq 'delete') { Remove-PartialDownloads $Control; Show-Update 'partDeleted' }
+      return
+    }
+  }
+  if (([string](Read-Host ((Get-UpdateText 'askKeep' @((Get-Megabytes $length))) -join "`n"))).Trim() -ieq 'D') {
+    Remove-PartialDownloads $Control
+    Show-Update 'partDeleted'
+  }
+}

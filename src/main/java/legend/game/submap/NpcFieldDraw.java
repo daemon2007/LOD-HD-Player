@@ -17,6 +17,9 @@ public final class NpcFieldDraw implements Obj.OpaqueDrawGuard {
   }
 
   private final NpcAnalysisProfile profile;
+  /** Parts the HD body replaces: always the drivers. The gate below looks only at these. */
+  private final long drivers;
+  /** Drivers plus the unassigned parts the profile declares covered. Hidden only while the HD body is drawn. */
   private final long covered;
   private boolean failed;
 
@@ -32,8 +35,14 @@ public final class NpcFieldDraw implements Obj.OpaqueDrawGuard {
     this.profile = profile;
     long mask = 0;
     for(final int part : profile.drivers().values()) mask |= 1L << part;
+    this.drivers = mask;
+    // An undeclared retained part, such as a held prop, is not in this list and stays visible. Older profiles list none.
+    for(final int part : profile.covered()) mask |= 1L << part;
     this.covered = mask;
   }
+
+  /** Native parts hidden while the HD body is drawn. */
+  long coveredMask() { return this.covered; }
 
   /** The caller owns actor visibility and the live placement. Always run the native pass for retained parts. */
   public boolean render(final Model124 model, final NpcTargetSnapshot target, final Submission body, final Runnable nativePass) {
@@ -43,7 +52,7 @@ public final class NpcFieldDraw implements Obj.OpaqueDrawGuard {
       if(!this.failed && target != null && target.sobjIndex_130() != null && target.eligible()
         && !target.nativeSubmitted() && this.profile.modelSha().equals(target.model_sha256())
         && this.profile.modelSha().equals(model.nativeModelSha256) && model.modelParts_00 != null
-        && model.modelParts_00.length == this.profile.partCount() && (original & this.covered) == 0) {
+        && model.modelParts_00.length == this.profile.partCount() && (original & this.drivers) == 0) {
         try {
           submitted = body.queue();
         } catch(final IOException | RuntimeException | LinkageError failure) {

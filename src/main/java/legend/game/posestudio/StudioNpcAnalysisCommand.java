@@ -18,7 +18,27 @@ final class StudioNpcAnalysisCommand {
     + "<fit-slots> <held-out-slots> <fit-first-reference-key> <infer-side|left-positive-x|left-negative-x> "
     + "[<confirmation-json|-> <source.glb> <state-directory> <package-id>]";
 
-  record Confirmation(String evidenceSha, String leftAxis, Map<String, Integer> drivers, List<Integer> retainedParts) { }
+  /** Route name in a confirmation file that asks for the confirmed-by-inspection route. */
+  static final String INSPECTION = "inspection";
+
+  /** An extra reference clip, by field animation slot, and the key of its upright pose. */
+  record ExtraReference(int slot, int key) { }
+
+  /**
+   * Everything after {@code retainedParts} is optional and absent from older confirmation files:
+   * {@code route} ("inspection"), {@code missingRoles} (role to carrier), {@code coveredParts} (retained parts the HD
+   * body covers) and {@code extraReferences} (further reference clips).
+   */
+  record Confirmation(String evidenceSha, String leftAxis, Map<String, Integer> drivers, List<Integer> retainedParts,
+                      String route, Map<String, String> missingRoles, List<Integer> coveredParts,
+                      List<ExtraReference> extraReferences) {
+    Confirmation(final String evidenceSha, final String leftAxis, final Map<String, Integer> drivers,
+                 final List<Integer> retainedParts) {
+      this(evidenceSha, leftAxis, drivers, retainedParts, null, null, null, null);
+    }
+
+    boolean inspected() { return INSPECTION.equals(this.route); }
+  }
 
   private StudioNpcAnalysisCommand() { }
 
@@ -62,6 +82,9 @@ final class StudioNpcAnalysisCommand {
     report.put("leftAxis", axis);
     report.put("axisSource", axisSource);
     report.put("evidenceSha", evidenceSha);
+    final var omitted = omittedSlots(clips, fit, heldOut);
+    report.put("omittedOwnedSlots", omitted);
+    if(!omitted.isEmpty()) System.err.println("Warning: analysis excludes owned animation slots " + omitted);
     report.put("result", result);
     System.out.println(json.toJson(report));
     if(result.outcome() == StudioNpcAnalyzer.Outcome.MANUAL_CONFIRMATION || args.length == 12 && !"-".equals(args[8])) {
@@ -76,7 +99,16 @@ final class StudioNpcAnalysisCommand {
         throw new IOException("This evidence does not qualify for automatic package creation");
       }
     } else {
-      result = StudioNpcAnalyzer.analyze(vertices, fit, heldOut, key, leftPositive, true, confirmation.drivers());
+      final Map<String, String> declared = confirmation.missingRoles() == null ? Map.of() : confirmation.missingRoles();
+      if(confirmation.inspected()) {
+        // The side is part of what a person confirms; it is not inferred when the automatic analysis had nothing to infer from.
+        if("infer-side".equals(args[7])) throw new IOException("The inspection route needs left-positive-x or left-negative-x");
+        result = StudioNpcAnalyzer.analyzeInspected(vertices, fit, heldOut, key, leftPositive, confirmation.drivers(), declared);
+      } else {
+        result = StudioNpcAnalyzer.analyze(vertices, fit, heldOut, key, leftPositive, true, confirmation.drivers(), declared);
+      }
+      // The inspection route saves its measured residuals as evidence on standard output, passed or refused.
+      if(confirmation.inspected()) System.out.println(json.toJson(result));
       if(result.outcome() == StudioNpcAnalyzer.Outcome.ABSTAIN) {
         throw new IOException("Confirmed mapping did not pass evidence validation: " + result.reasons());
       }
@@ -92,9 +124,25 @@ final class StudioNpcAnalysisCommand {
     if(!jointRoles.accepted()) {
       throw new IOException("Resolve the imported GLB joint roles before installing a dry-run package");
     }
+    final var references = new java.util.ArrayList<NpcAnalysisProfile.ReferenceClip>();
+    if(confirmation != null && confirmation.extraReferences() != null) {
+      final var analyzed = new java.util.ArrayList<>(fit);
+      analyzed.addAll(heldOut);
+      for(final ExtraReference extra : confirmation.extraReferences()) {
+        // An extra reference must be one of the clips that passed the residual and articulation checks above.
+        final var clip = analyzed.stream().filter(c -> c.slot == extra.slot()).findFirst()
+          .orElseThrow(() -> new IOException("Extra reference slot " + extra.slot() + " was not among the analyzed clips"));
+        if(clip.sha256.equals(fit.getFirst().sha256)) throw new IOException("An extra reference must differ from the primary clip");
+        final String problem = StudioNpcAnalyzer.checkExtraReference(fit.getFirst(), key, clip, extra.key(),
+          confirmation.drivers(), confirmation.missingRoles(), vertices);
+        if(problem != null) throw new IOException("Extra reference slot " + extra.slot() + " refused: " + problem);
+        references.add(new NpcAnalysisProfile.ReferenceClip(clip.sha256, extra.key()));
+      }
+    }
     final NpcAnalysisProfile profile = StudioNpcAnalyzer.profile(model, vertices, fit.getFirst(), key, result,
       confirmation == null ? null : confirmation.drivers(), confirmation == null ? List.of() : confirmation.retainedParts(),
-      evidenceSha, jointRoles);
+      evidenceSha, jointRoles, confirmation == null ? null : confirmation.missingRoles(),
+      confirmation == null ? null : confirmation.coveredParts(), references);
     final Path state = Path.of(args[10]).toAbsolutePath().normalize();
     files.checkReferenceDestination(state);
     final var installed = NpcRegistry.installAnalysis(state, args[11], profile, glb);
@@ -116,11 +164,26 @@ final class StudioNpcAnalysisCommand {
       || confirmation.drivers() == null || confirmation.retainedParts() == null) {
       throw new IOException("Confirmation must bind the inspected evidence and classify every native part");
     }
+    if(confirmation.route() != null && !confirmation.inspected()) throw new IOException("Unknown confirmation route, expected inspection");
+    if(confirmation.extraReferences() != null && confirmation.extraReferences().stream().anyMatch(java.util.Objects::isNull)) {
+      throw new IOException("NPC extraReferences must contain slot and key objects, not null");
+    }
     return confirmation;
+  }
+
+  static List<Integer> omittedSlots(final List<StudioNativeReference.NativeClip> clips,
+                                    final List<StudioNativeReference.NativeClip> fit,
+                                    final List<StudioNativeReference.NativeClip> heldOut) {
+    final var selected = new java.util.HashSet<Integer>();
+    fit.forEach(clip -> selected.add(clip.slot));
+    heldOut.forEach(clip -> selected.add(clip.slot));
+    return clips.stream().map(clip -> clip.slot).filter(slot -> !selected.contains(slot)).distinct().sorted().toList();
   }
 
   private static List<StudioNativeReference.NativeClip> select(final List<StudioNativeReference.NativeClip> clips,
                                                               final String slots) {
+    // "-" means none: only the inspection route can run without a held-out clip.
+    if("-".equals(slots)) return List.of();
     return Arrays.stream(slots.split(",", -1)).mapToInt(Integer::parseInt)
       .mapToObj(slot -> clips.stream().filter(clip -> clip.slot == slot && !clip.bpe).findFirst()
         .orElseThrow(() -> new IllegalArgumentException("Unavailable owned standard animation slot " + slot))).toList();

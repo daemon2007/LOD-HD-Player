@@ -47,6 +47,7 @@ $mediaStream = $null
 $lock = $null
 $guard = $null
 $asideNote = $null
+$startUpdated = $false
 try {
   if ([Environment]::OSVersion.Platform -ne 'Win32NT' -or
       [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64' -or ![Environment]::Is64BitProcess) {
@@ -86,7 +87,8 @@ try {
     if ($Archive) {
       $archivePath = Get-Ordinary $Archive
       if ($OperationLock) {
-        if ([IO.Path]::GetDirectoryName($archivePath) -ine $media) { throw 'The updater archive escaped staging.' }
+        # Next to this file (every updater before 0.2.0), in the updater's own download folder, or the player's own ZIP elsewhere.
+        if ([IO.Path]::GetDirectoryName($archivePath) -inotin $media,$downloads) { Assert-Separate $root $archivePath }
       } else { Assert-Separate $root $archivePath }
       $mediaStream = [IO.File]::OpenRead($archivePath)
       $zip = [IO.Compression.ZipArchive]::new($mediaStream,[IO.Compression.ZipArchiveMode]::Read,$true)
@@ -196,7 +198,7 @@ try {
 
   if ($Action -eq 'Backgrounds' -or ($Action -eq 'PlayHD' -and
       (Test-Path -LiteralPath (Join-Path $root 'state/scenery.json')))) {
-    foreach ($tool in 'Scenery-Configuration.ps1','scenery-seed.json','Scenery-Configurator.ps1') {
+    foreach ($tool in 'Scenery-Configuration.ps1','scenery-seed.json','Scenery-Configurator.ps1','Scenery-Window.ps1','Scenery-Window-Model.ps1','scenery-window-text.json','Cast-Drawing.xaml','Style.xaml') {
       $relative = "runtime/$tool"
       $record = @($prior.Index.files | Where-Object path -CEQ $relative)
       if (!$record.Count -and $Action -eq 'PlayHD') { continue }
@@ -224,6 +226,7 @@ try {
       if (!$selection) { $selection = Initialize-PlayerSetup $receipt $root $media $archivePath }
       if ($upgrading) {
         Install-Upgrade $index $indexBytes $root $control $media $members $receipt $prior $selection.Jdk $selection.Retail
+        if (!$OperationLock) { Remove-PartialDownloads $control }
         break
       }
 
@@ -252,12 +255,51 @@ try {
       if ($Action -eq 'Verify') { Assert-Destinations $prior.Index $root }
       $mode = @{RetailFiles=$native; VerifyOnly=($VerifyOnly -or $Action -eq 'Verify'); Native=($Action -eq 'PlayNative')}
       if ($SceneryPack) { $mode.SceneryPack = $SceneryPack }
+      if (Test-UpdateOfferAllowed $Action $VerifyOnly.IsPresent) {
+        $updateWindow.Files = Get-UpdateWindowFiles $prior.Index $root
+        $outcome = Invoke-UpdateOffer $root $control $receipt ([datetime]::UtcNow) `
+          { param($known) Get-LatestUpdateOffer $known (Get-UpdateCheckScript $prior.Index $root) } `
+          {
+            param($current,$manifest)
+            $choice = if ($updateWindow.Process) { Read-UpdateChoice $current $manifest 'play' } else { '' }
+            if (!$choice) {
+              if ($updateWindow.Files -and !$updateWindow.Process) { Show-Update 'askPlay' }
+              $choice = if (([string](Read-Host '[Y/Enter]')).Trim() -ieq 'Y') { 'update' } else { 'play' }
+            }
+            $choice -ceq 'update'
+          } `
+          { param($manifestUrl) Assert-NoPendingSetup $control; Invoke-PlayerUpdate $root $control $receipt $manifestUrl '' -Confirmed } `
+          { param($lines) Show-UpdateLines $lines } `
+          { (Read-Active $activePath).release }
+        if ($outcome -ceq 'Updated') {
+          $startUpdated = Read-UpdateStart (Get-ReleaseVersion $receipt.release) $offeredUpdate
+          break
+        }
+        Close-UpdateWindow
+        if ($outcome -ceq 'FailedPending') { throw 'The update must finish first. Start Play HD again.' }
+        if ($outcome -ceq 'Unknown') { Stop-Update 'notChecked' -NoManual }
+        # What the window told was about the update, not about the game that starts now.
+        $updateWindow.Told = $false
+        if ($outcome -ceq 'Skipped') { Show-StartTip $root }
+      }
       Invoke-Release $prior.Index $root $jdk $mode
       break
     }
     'Update' {
       Assert-NoPendingSetup $control
-      Invoke-PlayerUpdate $root $control $receipt $ManifestUrl $LocalManifest
+      $updateWindow.Files = Get-UpdateWindowFiles $prior.Index $root
+      try { Invoke-PlayerUpdate $root $control $receipt $ManifestUrl $LocalManifest }
+      catch {
+        $problem = Get-UpdateProblem $_.Exception $control (Read-InstalledRelease { (Read-Active $activePath).release }) $receipt.release
+        if ($problem.Unsure -or $_.Exception.Data['update'] -cne 'stopped') { Show-UpdateStop $problem 'close' }
+        # The text window may not claim more than the window.
+        if ($problem.Unsure) { Stop-Update $problem.Unsure -NoManual }
+        throw
+      }
+      if ($installedUpdate) {
+        Show-UpdateLines (Format-Updated (Get-ReleaseVersion $receipt.release) $installedUpdate)
+        $startUpdated = Read-UpdateStart (Get-ReleaseVersion $receipt.release) $installedUpdate
+      }
     }
     'Uninstall' {
       if ([IO.File]::Exists($journalPath)) { throw 'Finish the pending setup or repair before uninstalling.' }
@@ -265,18 +307,29 @@ try {
       Write-Atomic $marker ([Text.Encoding]::ASCII.GetBytes($uninstalledIdentity))
       [IO.File]::Delete($activePath)
       Write-Host 'Removed verified managed files. External prerequisites and player-owned data were preserved.'
+      # From here on the uninstall is complete, whatever happens to leftovers.
+      try { Remove-PartialDownloads $control } catch { }
+      Show-KeptSaveBackups $control
     }
     'ImportSave' { Copy-Save $root $SaveSource $SaveDestination $true }
     'ExportSave' { Copy-Save $root $SaveSource $SaveDestination $false }
   }
 } catch {
+  # For the window of the version that started this one
+  if ($OperationLock) { $global:lodUpdateProblem = $_.Exception }
   [Console]::Error.WriteLine("LOD HD Player: $($_.Exception.Message)")
   exit 2
 } finally {
+  Close-UpdateWindow
   if ($guard) { $guard.Dispose() }
   if ($lock -and !$OperationLock) { $lock.Dispose() }
   if ($zip) { $zip.Dispose() }
   if ($mediaStream) { $mediaStream.Dispose() }
+}
+# The new version is started by its own files, after every lock of this one is released.
+if ($startUpdated) {
+  & (Join-Path $PSHOME 'powershell.exe') -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'Release-Manager.ps1') -Action PlayHD
+  exit $LASTEXITCODE
 }
 # A user can immediately open the advertised command while Setup is still visible.
 # Release the operation and game locks before waiting for input.

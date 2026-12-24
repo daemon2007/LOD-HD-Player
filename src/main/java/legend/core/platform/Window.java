@@ -44,4 +44,31 @@ public abstract class Window {
 
   public abstract void setFpsLimit(final int limit);
   public abstract int getFpsLimit();
+
+  /** Sets the frame rate when {@code framesPerStep} frames make up one step of the game; a window that doesn't pace frames ignores the second number. */
+  public void setFpsLimit(final int limit, final int framesPerStep) {
+    this.setFpsLimit(limit);
+  }
+
+  /** If the next frame is already due, the current frame is skipped (counted as drawn) and this returns true. Windows that don't pace frames never skip. */
+  public boolean skipLateFrame() {
+    return false;
+  }
+
+  private boolean keepPressed;
+
+  /** Call during a frame's draw event while it is an in-between frame of a tick, which the game never sees: input presses then survive the frame, until a frame that ticks the game */
+  public void setKeepPressed(final boolean keepPressed) {
+    this.keepPressed = keepPressed;
+  }
+
+  /** Draws one frame, then clears one-frame input unless the frame asked for it to be kept */
+  protected final void drawFrame(final PlatformManager manager) {
+    this.keepPressed = false;
+    this.events().onDraw();
+
+    if(!this.keepPressed) {
+      manager.clearPressed();
+    }
+  }
 }

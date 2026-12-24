@@ -444,13 +444,26 @@ public class SdlWindow extends Window {
   }
 
   @Override
+  public void setFpsLimit(final int limit, final int framesPerStep) {
+    this.render.setExpectedFps(limit, framesPerStep);
+  }
+
+  @Override
   public int getFpsLimit() {
     return this.render.getExpectedFps();
   }
 
+  @Override
+  public boolean skipLateFrame() {
+    // Late-frame dropping: see Action.skipLateTick for the AGPL-3.0 credit (qmqz/Limitless-Dragoon, tag release-1.0)
+    return this.render.skipLateTick();
+  }
+
   private void tick() {
+    final long profileSwap = legend.core.renderer.BattleProfile.start();
     SDL_GL_SwapWindow(this.window);
-    this.events().onDraw();
-    this.manager.clearPressed();
+    legend.core.renderer.BattleProfile.add(legend.core.renderer.BattleProfile.SWAP, profileSwap);
+    // The game only sees input on the frames that tick it, so presses have to outlive the in-between frames
+    this.drawFrame(this.manager);
   }
 }

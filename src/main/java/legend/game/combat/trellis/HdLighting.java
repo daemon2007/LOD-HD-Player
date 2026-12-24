@@ -83,6 +83,30 @@ public final class HdLighting {
       .backgroundColour(GTE.backgroundColour);
   }
 
+  /** Graphics card skinning: the same lighting as {@link #queueStandard}, for a body whose mesh is skinned by the card */
+  public static legend.core.renderer.QueuedModelSkinned queueSkinned(final RenderEngine renderer, final Obj object, final Matrix4f world, final MV root) {
+    final legend.core.renderer.QueuedModelSkinned queued = renderer.queueModel(object, world, root, legend.core.renderer.QueuedModelSkinned.class);
+    queued.lightDirection(lightDirectionMatrix_800c34e8).lightColour(lightColourMatrix_800c3508).backgroundColour(GTE.backgroundColour);
+    return queued;
+  }
+
+  /**
+   * Smooth battles: the same light basis choice as {@link #queueStandardRigidProp}, applied to an entry that is already queued, for a blended world
+   * and root. {@code propRotation} is scratch space.
+   */
+  public static void relightRigidProp(final QueuedModelStandard queued, final Matrix4f world, final MV root, final MV propRotation) {
+    if(isLit() && !"false".equalsIgnoreCase(System.getProperty("hd.lighting.propPartRotation", "true").trim())) {
+      world.normalize3x3(propRotation);
+      propRotation.transfer.zero();
+      if(propRotation.isFinite() && Math.abs(propRotation.determinant() - 1.0f) <= 1.0e-4f) {
+        queued.relight(propRotation);
+        return;
+      }
+    }
+
+    queued.relight(root);
+  }
+
   public static QueuedModelStandard queueStandardRigidProp(final RenderEngine renderer, final Obj object, final Matrix4f world, final MV root, final MV propRotation) {
     if(isLit() && !"false".equalsIgnoreCase(System.getProperty("hd.lighting.propPartRotation", "true").trim())) {
       world.normalize3x3(propRotation);

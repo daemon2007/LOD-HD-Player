@@ -1,0 +1,11 @@
+#requires -Version 5.1
+# Looks once for a newer version when Play HD starts, and prints what it found. It changes nothing on this PC and sends nothing
+# about the player. The Player ends this process after three seconds and checks the answer again itself.
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$Installed, [int]$BudgetMs = 2700)
+$ErrorActionPreference = 'Stop'
+$utf8 = [Text.UTF8Encoding]::new($false, $true)
+
+@RELEASE_FUNCTIONS@
+$found = Get-LatestUpdateOfferCore $Installed $BudgetMs
+if ($found) { [Console]::Out.WriteLine('OFFER|' + $found.Url + '|' + [Convert]::ToBase64String($found.Bytes)) }

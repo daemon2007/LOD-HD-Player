@@ -1,0 +1,177 @@
+# The updater's window, from this side: the pages with their texts, and what was pressed. The window is a process of its own
+# (runtime/Player-Window.ps1). Whenever it can't open or ends early, the same steps go on as text.
+$updateWindow = @{ Files=$null; Process=$null; Next=$null; Page=0; Told=$false; Percent=-1; Step=[Diagnostics.Stopwatch]::StartNew() }
+$updateWindowStartMs = 15000
+
+# The window's files of the installed release, or nothing if they aren't exactly the released ones.
+function Get-UpdateWindowFiles($Index, [string]$Root) {
+  $files = @(foreach ($name in 'runtime/Player-Window.ps1','runtime/Style.xaml') {
+    $row = @($Index.files | Where-Object path -CEQ $name)
+    if ($row.Count -ne 1) { return $null }
+    $path = Get-Member $Root $row[0].path
+    if (!(Test-Exact $path $row[0])) { return $null }
+    $path
+  })
+  return @{ Script=$files[0]; Style=$files[1] }
+}
+
+function Open-UpdateWindow {
+  if ($updateWindow.Process) { return $true }
+  if (!$updateWindow.Files -or $env:LOD_HD_TEXT_UPDATER -eq '1' -or !(Test-UpdateReader)) { return $false }
+  try {
+    $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $PSHOME 'powershell.exe'))
+    $start.Arguments = "-NoProfile -Sta -ExecutionPolicy Bypass -File `"$($updateWindow.Files.Script)`" -Style `"$($updateWindow.Files.Style)`""
+    # Not in the installation, whose folders may be replaced while the window is open.
+    $start.WorkingDirectory = [Environment]::SystemDirectory
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardInput = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $updateWindow.Process = [Diagnostics.Process]::Start($start)
+    $null = $updateWindow.Process.StandardError.ReadToEndAsync()
+    $updateWindow.Next = $updateWindow.Process.StandardOutput.ReadLineAsync()
+    if ($updateWindow.Next.Wait($updateWindowStartMs) -and $updateWindow.Next.Result -ceq 'READY') {
+      $updateWindow.Next = $updateWindow.Process.StandardOutput.ReadLineAsync()
+      return $true
+    }
+  } catch { }
+  Close-UpdateWindow
+  # Once is enough: from here on as text.
+  $updateWindow.Files = $null
+  return $false
+}
+
+function Close-UpdateWindow {
+  $child = $updateWindow.Process
+  $updateWindow.Process = $null
+  if (!$child) { return }
+  try { $child.StandardInput.Close() } catch { }
+  try { if (!$child.WaitForExit(3000)) { $child.Kill() } } catch { }
+  $child.Dispose()
+}
+
+function Send-UpdatePage($Page) {
+  if (!$updateWindow.Process) { return $false }
+  try {
+    $json = $Page | ConvertTo-Json -Depth 5 -Compress
+    $updateWindow.Process.StandardInput.WriteLine([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json)))
+    $updateWindow.Process.StandardInput.Flush()
+    return $true
+  } catch { Close-UpdateWindow; return $false }
+}
+
+# The button pressed on the current page. Without $Wait an empty text means none yet; with it, that the window is gone.
+function Read-UpdateButton([switch]$Wait) {
+  while ($updateWindow.Process) {
+    try {
+      if (!$updateWindow.Next.Wait($(if ($Wait) { 200 } else { 0 }))) { if ($Wait) { continue }; return '' }
+      $line = $updateWindow.Next.Result
+      if ($null -eq $line) { Close-UpdateWindow; return '' }
+      $updateWindow.Next = $updateWindow.Process.StandardOutput.ReadLineAsync()
+    } catch { Close-UpdateWindow; return '' }
+    # An answer to an earlier page came too late.
+    if ($line -cmatch '^([0-9]+) ([a-z]+)$' -and [int]$Matches[1] -eq $updateWindow.Page) { return $Matches[2] }
+  }
+  return ''
+}
+
+# The player's language, and English after it for players who chose one of several.
+function Get-UpdateLine([string]$Key, [object[]]$Values = @(), [string]$Between = ' / ') {
+  return ((@(Get-UpdateText $Key $Values) | ForEach-Object { $_.Trim() } | Select-Object -Unique) -join $Between)
+}
+
+function New-UpdateButton([string]$Id, [string]$Key, [switch]$Main, [string]$Letter = '') {
+  return @{ id=$Id; text=(Get-UpdateLine $Key); main=$Main.IsPresent; key=$Letter }
+}
+
+function New-UpdatePage([string]$Title, [object[]]$Values, [object[]]$Buttons, [string]$Close) {
+  $updateWindow.Page++
+  # The title in the first language, the others below it
+  $titles = @(Get-UpdateText $Title $Values)
+  return @{
+    id=$updateWindow.Page; caption=((@(Get-UpdateLanguages) | ForEach-Object { $updateSettings.product.$_ }) -join ' / '); title=$titles[0]; note=(($titles | Select-Object -Skip 1) -join ' / ')
+    head=''; lines=@(); progress=$null; foot=''; link=$null; buttons=$Buttons; close=$Close
+  }
+}
+
+function Add-UpdateNews($Page, [version]$Installed, $Manifest) {
+  $languages = @(Get-UpdateLanguages)
+  $news = Select-UpdateNews $Manifest $Installed $languages
+  $first = $news.Lines[$languages[0]]
+  if (!$first.Count) {
+    $summary = ConvertTo-PlainLine $Manifest.summary 400
+    if ($summary) { $Page.lines = @(@{ text=$summary; sub='' }) }
+    return
+  }
+  $Page.head = Get-UpdateLine 'winNews'
+  $Page.lines = @(for ($i = 0; $i -lt $first.Count; $i++) {
+    $sub = if ($languages.Count -gt 1 -and $news.Lines[$languages[1]].Count -eq $first.Count) { $news.Lines[$languages[1]][$i] } else { '' }
+    @{ text=$first[$i]; sub=$sub; mark=[string][char]0x2022 }
+  })
+  if ($news.More) { $Page.link = @{ text=(Get-UpdateLine 'winMore'); url=$releasePage } }
+}
+
+# Shows a page and waits for its button. Empty when there is no window, or no longer one: then ask in the text window.
+function Read-UpdatePage($Page) {
+  if (!(Send-UpdatePage $Page)) { return '' }
+  return (Read-UpdateButton -Wait)
+}
+
+# "A new version is available": update, or play (Play HD) or cancel (Update.cmd).
+function Read-UpdateChoice([version]$Current, $Manifest, [string]$Otherwise) {
+  $other = if ($Otherwise -ceq 'play') { New-UpdateButton 'play' 'winPlay' -Main } else { New-UpdateButton 'cancel' 'winCancel' }
+  $update = New-UpdateButton 'update' $(if ($Otherwise -ceq 'play') { 'winUpdate' } else { 'winUpdateNow' }) -Main:($Otherwise -cne 'play') -Letter 'Y'
+  $page = New-UpdatePage 'winNew' @($Manifest.version) $(if ($Otherwise -ceq 'play') { $update,$other } else { $other,$update }) $Otherwise
+  $page.note = (@($page.note,(Get-UpdateLine 'winYours' @("$Current-beta")),(Get-UpdateLine 'winSize' @((Get-Megabytes $Manifest.bytes)))) |
+    Where-Object { $_ }) -join "  $([char]0x00B7)  "
+  Add-UpdateNews $page $Current $Manifest
+  $page.foot = Get-UpdateLine 'winBackup'
+  if ($Otherwise -ceq 'play') { $page.foot += "`n" + (Get-UpdateLine 'turnOff') }
+  return (Read-UpdatePage $page)
+}
+
+function Show-UpdateDownloadPage($Step, [string]$Version) {
+  if (!$updateWindow.Process) { return }
+  $percent = [int][Math]::Floor($Step.Received * 100 / $Step.Total)
+  $progress = @{ percent=$percent; left="$([int][Math]::Floor($Step.Received / 1MB)) / $(Get-Megabytes $Step.Total) MB"; right="$percent%"; detail='' }
+  switch ($Step.State) {
+    'waiting' { $progress.detail = Get-UpdateLine 'winWaiting' @($Step.Wait) }
+    'checking' { $progress.detail = Get-UpdateLine 'checking'; $progress.percent = -1 }
+    default {
+      $progress.detail = ($Step.Speed / 1MB).ToString('0.0',[Globalization.CultureInfo]::InvariantCulture) + ' MB/s'
+      if ($Step.SecondsLeft -ge 0) {
+        $left = if ($Step.SecondsLeft -lt 60) { Get-UpdateLine 'winSeconds' @([int][Math]::Ceiling($Step.SecondsLeft)) }
+          else { Get-UpdateLine 'winMinutes' @([int][Math]::Ceiling($Step.SecondsLeft / 60)) }
+        $progress.detail += "  $([char]0x00B7)  $left"
+      }
+    }
+  }
+  if (!$Version) { $page = $updateWindow.Download }
+  else {
+    $page = New-UpdatePage 'winDownloading' @($Version) @((New-UpdateButton 'cancel' 'winStop')) 'cancel'
+    $page.foot = Get-UpdateLine 'winDropped' @() "`n"
+    $updateWindow.Download = $page
+  }
+  $page.progress = $progress
+  [void](Send-UpdatePage $page)
+}
+
+function Show-UpdateInstallPage([string]$Version) {
+  if (!$updateWindow.Process) { return }
+  # Without a way to cancel: from here on the update either finishes or is undone.
+  $page = New-UpdatePage 'winInstalling' @($Version) @() ''
+  $page.progress = @{ percent=-1; left=(Get-UpdateLine 'winBusy' @() "`n"); right=''; detail='' }
+  [void](Send-UpdatePage $page)
+}
+
+# What went wrong, with one button to go on. Says nothing without a window: the text window has the same lines.
+function Show-UpdateStop($Problem, [ValidateSet('play','close')][string]$Next) {
+  if (!$updateWindow.Process) { return }
+  $lines = $Problem.Lines
+  # Without knowing the installed version, not even the title may say that the update failed.
+  $page = New-UpdatePage $(if ($Problem.Unsure -ceq 'notChecked') { 'winUnsure' } else { 'winProblem' }) @() @((New-UpdateButton $Next $(if ($Next -ceq 'play') { 'winPlay' } else { 'winClose' }) -Main)) $Next
+  $page.lines = @(foreach ($line in $lines) { if ($line.Trim() -and $line -cne $releasePage) { @{ text=$line.Trim(); sub='' } } })
+  if ($lines -ccontains $releasePage) { $page.link = @{ text=$releasePage; url=$releasePage } }
+  if (Read-UpdatePage $page) { $updateWindow.Told = $true }
+}

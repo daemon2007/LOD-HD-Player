@@ -58,6 +58,10 @@ final class RigBattleHdModel implements HdBattleBody {
   private static final float[] CURL = {70f, 90f, 60f};
   private final Mesh mesh;
   private final MeshObj object;
+  /** Graphics card skinning of this body (null: skinned on the CPU as before) and whether the card could actually be used yet (the shader is made on first use) */
+  private final HdGpuSkin gpu;
+  /** Decided on the first draw and then kept: whether the card skins this body */
+  private Boolean cardMode;
   private final Texture texture;
   private final FieldPartyRigSkin skin;
   private final String fingerprint;
@@ -94,6 +98,12 @@ final class RigBattleHdModel implements HdBattleBody {
   private final MV root = new MV();
   private final Matrix4f world = new Matrix4f();
   private boolean holding;
+  /** Smooth battles trial (see {@link HdPoseBlend}); created on the first tick that is drawn more than once */
+  private HdPoseBlend poseBlend;
+  private float[] palette;
+  private legend.core.renderer.QueuedModelStandard bodyQueued;
+  private final MV blendRoot = new MV();
+  private final Matrix4f blendedBodyWorld = new Matrix4f();
   /** Mesh telemetry (test aid, -Dhdbattle.telemetry=true), per character id: [frames, max edge stretch vs the first frame, frames with an edge stretched beyond 3x, frames with a non-finite vertex]. */
   static final double[][] MESH = new double[9][4];
   private static final boolean TELEMETRY = Boolean.getBoolean("hdbattle.telemetry");
@@ -258,41 +268,38 @@ final class RigBattleHdModel implements HdBattleBody {
     if(curlFists) {
       this.skin.setGrips(new String[] {"RightHand", "LeftHand"}, CURL_FINGERS, CURL_FIST);
     }
-    Texture loaded = null;
-    Mesh made = null;
-    HdBattleProp madeSpear = null;
+    // Everything allocated from here to the end of the constructor is undone, once each, if a later step throws
+    final ConstructionScope scope = new ConstructionScope();
     try {
+      HdBattleProp madeSpear = null;
       if(spearDir != null) {
-        madeSpear = HdBattleProp.preferred(spearDir, manifest.get("native_sha256").getAsString(), propPart, bind.get("scale").getAsFloat());
+        madeSpear = scope.add(HdBattleProp.preferred(spearDir, manifest.get("native_sha256").getAsString(), propPart, bind.get("scale").getAsFloat()), HdBattleProp::delete);
         if(selfFit && attach.has("guard_x") && !madeSpear.useHiltFrame()) {
           this.palmPoint[0] = null;
           this.palmPoint[1] = null;
         }
       }
-      loaded = Texture.filteredPng("Battle " + label + " base color", body.resolve("basecolor.png"));
-      made = RENDERER.api().makeMesh("Battle " + label + " HD", VertexOrder.TRIANGLES, legend.game.combat.trellis.HdLighting.vertices(data), data.indices(), true, false, null, BufferUsage.DYNAMIC);
-      int offset = 0;
-      final int[] sizes = {4, 3, 2, 1, 1, 4, 1};
-      for(int i = 0; i < sizes.length; i++) {
-        made.attribute(i, offset, sizes[i], 16);
-        offset += sizes[i];
+      final Texture loaded = scope.add(Texture.filteredPng("Battle " + label + " base color", body.resolve("basecolor.png")), Texture::delete);
+      final Mesh made = RENDERER.api().makeMesh("Battle " + label + " HD", VertexOrder.TRIANGLES, legend.game.combat.trellis.HdLighting.vertices(data), data.indices(), true, false, null, BufferUsage.DYNAMIC);
+      final MeshObj madeObject;
+      try {
+        int offset = 0;
+        final int[] sizes = {4, 3, 2, 1, 1, 4, 1};
+        for(int i = 0; i < sizes.length; i++) {
+          made.attribute(i, offset, sizes[i], 16);
+          offset += sizes[i];
+        }
+        madeObject = new MeshObj("Battle " + label + " HD", new Mesh[] {made}, false);
+      } catch(final Throwable t) {
+        made.delete();
+        throw t;
       }
-      this.object = new MeshObj("Battle " + label + " HD", new Mesh[] {made}, false);
+      // From here the object owns the mesh
+      scope.add(madeObject, MeshObj::delete);
+      this.object = madeObject;
       this.mesh = made;
       this.texture = loaded;
       this.spear = madeSpear;
-    } catch(final Throwable t) {
-      if(madeSpear != null) {
-        madeSpear.delete();
-      }
-      if(made != null) {
-        made.delete();
-      }
-      if(loaded != null) {
-        loaded.delete();
-      }
-      throw t;
-    }
     // Optional Pose Studio corrections (default off): -D<name>.battle.animCorrection=<*.animcorr.json or folder>. Joint rotations run in the rig's final stage, after the production corrector, reach and
     // grip stages. Weapon (WORLD/NATIVE/HAND_RELATIVE) replay is accepted for the rigid props with a declared shaft frame (hammer, spears, axe, rapier; Phase 8.1F.2/3B) and validated against the
     // prop's name and manifest hash; a body without such a prop (bare-handed, bows use another class) rejects weapon data. Any problem keeps the production HD body, corrections and weapon unchanged.
@@ -311,6 +318,12 @@ final class RigBattleHdModel implements HdBattleBody {
       this.live = null;
     }
     this.replay = installed;
+    this.gpu = scope.add(HdGpuSkin.create(label, charId, this.skin, this.mesh.vertices(), data.indices()), HdGpuSkin::delete);
+      scope.commit();
+    } catch(final Throwable t) {
+      scope.rollback();
+      throw t;
+    }
   }
 
   @Override
@@ -342,6 +355,7 @@ final class RigBattleHdModel implements HdBattleBody {
 
   @Override
   public void queue(final Model124 model, final boolean useScissor, final Rect4i scissor, final boolean propVisible) {
+    final long profileQueue = legend.core.renderer.BattleProfile.start();
     this.drawing = model;
     final boolean player = this.charId >= 0;
     final boolean traceCorrection = player && BattleAnimationCorrection.TRACE;
@@ -379,7 +393,12 @@ final class RigBattleHdModel implements HdBattleBody {
       }
       this.curled = wanted;
     }
-    this.skin.apply(model, this.mesh.vertices());
+    final boolean useCard = this.cardSkinning(capture, player);
+    if(useCard) {
+      this.skin.solve(model);
+    } else {
+      this.skin.apply(model, this.mesh.vertices());
+    }
     if(this.live != null) {
       this.live.afterApply();   // Phase 11B: answers a pending pose capture from the pose just rendered
     }
@@ -403,9 +422,36 @@ final class RigBattleHdModel implements HdBattleBody {
     if(TELEMETRY && player) {
       this.measure(this.mesh.vertices());
     }
-    this.mesh.update();
+    // On an interpolated tick the first drawn frame uploads the mesh itself (blended, or exact if it cannot blend), so this upload would only be overwritten
+    final boolean deferUpload = !useCard && this.poseBlend != null && RENDERER.isInterpolating() && this.blendsPose() && !(this.spear != null && propVisible && !this.spear.canBlend());
+    if(!deferUpload && !useCard) {
+      final long profileUpload = legend.core.renderer.BattleProfile.start();
+      this.mesh.update();
+      legend.core.renderer.BattleProfile.add(legend.core.renderer.BattleProfile.UPLOAD, profileUpload);
+    }
     this.world.set(this.root).setTranslation(this.root.transfer);
-    final var queued = legend.game.combat.trellis.HdLighting.queueStandard(RENDERER, this.object, this.world, this.root).texture(this.texture, 0).depthOffset(HdRenderContext.depthOffset(model));
+    final legend.core.renderer.QueuedModelStandard queued;
+    if(useCard) {
+      if(this.palette == null) {
+        this.palette = new float[this.skin.joints() * 21];
+      }
+
+      this.skin.capturePalette(this.palette);
+      final legend.core.renderer.QueuedModelSkinned skinned = legend.game.combat.trellis.HdLighting.queueSkinned(RENDERER, this.gpu.object, this.world, this.root);
+      skinned.palette(this.palette, this.skin.joints());
+      queued = skinned;
+
+      if(HdGpuSkin.COMPARE) {
+        // The same pose skinned on the CPU, drawn as a second copy of the body; only one of the two shows at a time
+        skinned.hideWhen(() -> !HdGpuSkin.compareShowCard);
+        this.skin.skinPalette(this.palette, this.mesh.vertices());
+        this.mesh.update();
+        legend.game.combat.trellis.HdLighting.queueStandard(RENDERER, this.object, this.world, this.root).texture(this.texture, 0).depthOffset(HdRenderContext.depthOffset(model)).hideWhen(() -> HdGpuSkin.compareShowCard);
+      }
+    } else {
+      queued = legend.game.combat.trellis.HdLighting.queueStandard(RENDERER, this.object, this.world, this.root);
+    }
+    queued.texture(this.texture, 0).depthOffset(HdRenderContext.depthOffset(model));
     if(useScissor) {
       queued.scissor(scissor);
     }
@@ -419,6 +465,13 @@ final class RigBattleHdModel implements HdBattleBody {
       // Weapon replay runs after the skeleton is final; native script visibility (propVisible) is never overridden.
       this.spear.queueCarried(model, useScissor, scissor, this.holding ? this.palm() : null, this.replay == null ? null : this::replayWeapon);
     }
+    final long profileRecord = legend.core.renderer.BattleProfile.start();
+    this.recordPoseBlend(queued, this.spear != null && propVisible);
+    if(deferUpload) {
+      this.poseBlend.deferUpload();
+      RENDERER.deferUpload(this.poseBlend::flushUpload);
+    }
+    legend.core.renderer.BattleProfile.add(legend.core.renderer.BattleProfile.RECORD, profileRecord);
     if(capture) {
       // Phase 8.1F.3C.2 production-baseline metadata of this draw (default off with the capture): explicit prop visibility, holder, root, drawn weapon matrix, skinning mode, corrections identity.
       final float[] root12 = new float[12], palm3 = {Float.NaN, Float.NaN, Float.NaN};
@@ -440,6 +493,114 @@ final class RigBattleHdModel implements HdBattleBody {
       HdBattleCapture.recordMeta(this.label, this.skin.usesDualQuaternion(), this.correctionsIdentity, this.replay == null ? 0 : this.replay.count(), this.skin.calibrationFingerprint(), this.capturedClipFingerprint, model, BattleAnimationCorrection.keyPos(model), propVisible, drawn,
         this.holding ? this.holder : -1, root12, drawn ? this.spear.lastWorld12() : new float[] {Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN}, palm3);
     }
+    legend.core.renderer.BattleProfile.add(legend.core.renderer.BattleProfile.HD_QUEUE, profileQueue);
+  }
+
+  /**
+   * Graphics card skinning for this body. Decided once, on the first draw (the shader is made then), so that a body never switches between the two
+   * ways. Anything that reads the CPU-skinned vertices (the live bridge, captures, the measuring telemetry) or a rig the card cannot skin (dual quaternions,
+   * Studio root shifts) keeps the CPU path.
+   */
+  private boolean cardSkinning(final boolean capture, final boolean player) {
+    if(this.cardMode == null) {
+      this.cardMode = this.gpu != null && this.live == null && !capture && !(TELEMETRY && player) && this.skin.canSolveOnly() && RENDERER.enableSkinning();
+      LOGGER.info("{}: skinned on the {}", this.label, this.cardMode ? "graphics card" : "CPU");
+    }
+
+    // A capture can start later; it needs the CPU vertices, so it simply gets none for the draws it asks for
+    return this.cardMode && !capture && this.live == null;
+  }
+
+  @Override
+  public boolean blendsPose() {
+    return !this.skin.usesDualQuaternion();
+  }
+
+  /** Smooth battles trial: hands this tick's final pose to the blender, which draws the in-between frames of the tick */
+  private void recordPoseBlend(final legend.core.renderer.QueuedModelStandard queued, final boolean weaponDrawn) {
+    if(!RENDERER.isInterpolating() || !this.blendsPose() || this.spear != null && weaponDrawn && !this.spear.canBlend()) {
+      if(this.poseBlend != null) {
+        this.poseBlend.forget();
+      }
+
+      return;
+    }
+
+    if(this.poseBlend == null) {
+      if(this.palette == null) {
+        this.palette = new float[this.skin.joints() * 21];
+      }
+      this.poseBlend = new HdPoseBlend(new HdPoseBlend.Rig() {
+        @Override
+        public int joints() {
+          return RigBattleHdModel.this.skin.joints();
+        }
+
+        @Override
+        public Vector3f pivot(final int joint) {
+          return RigBattleHdModel.this.skin.pivotOf(joint);
+        }
+
+        @Override
+        public int parent(final int joint) {
+          return RigBattleHdModel.this.skin.parentOf(joint);
+        }
+
+        @Override
+        public int[] order() {
+          return RigBattleHdModel.this.skin.jointOrder();
+        }
+
+        @Override
+        public void skin(final float[] palette, final float[] vertices) {
+          RigBattleHdModel.this.skin.skinPalette(palette, vertices);
+        }
+      }, this.mesh.vertices(), new HdPoseBlend.Output() {
+        @Override
+        public void upload() {
+          RigBattleHdModel.this.mesh.update();
+        }
+
+        @Override
+        public boolean skinsOnCard() {
+          return RigBattleHdModel.this.cardMode == Boolean.TRUE;
+        }
+
+        @Override
+        public void palette(final float[] palette) {
+          if(RigBattleHdModel.this.bodyQueued instanceof final legend.core.renderer.QueuedModelSkinned skinned) {
+            skinned.palette(palette, RigBattleHdModel.this.skin.joints());
+          }
+
+          if(HdGpuSkin.COMPARE) {
+            // Test aid: the CPU twin of the body shows the same blended pose
+            RigBattleHdModel.this.skin.skinPalette(palette, RigBattleHdModel.this.mesh.vertices());
+            RigBattleHdModel.this.mesh.update();
+          }
+        }
+
+        @Override
+        public void body(final Matrix4f world) {
+          RigBattleHdModel.this.blendedBodyWorld.set(world);
+          RigBattleHdModel.this.blendRoot.set(world);
+          RigBattleHdModel.this.blendRoot.transfer.set(world.m30(), world.m31(), world.m32());
+          RigBattleHdModel.this.bodyQueued.blendTransform(world);
+          RigBattleHdModel.this.bodyQueued.relight(RigBattleHdModel.this.blendRoot);
+        }
+
+        @Override
+        public void weapon(final Matrix4f world) {
+          RigBattleHdModel.this.spear.blendQueued(world, RigBattleHdModel.this.blendedBodyWorld);
+        }
+      });
+    }
+
+    this.poseBlend.label = this.label;
+    this.bodyQueued = queued;
+    this.skin.capturePalette(this.palette);
+    final boolean weapon = this.spear != null && weaponDrawn;
+    this.poseBlend.record(RENDERER.interpolationTick() + 1, this.palette, this.world, weapon ? this.spear.drawnWorld() : null, weapon ? this.holderHandJoint() : -1);
+    RENDERER.addPoseBlender(this.poseBlend);
   }
 
   private void measure(final float[] v) {
@@ -651,6 +812,9 @@ final class RigBattleHdModel implements HdBattleBody {
       this.spear.delete();
     }
     this.object.delete();
+    if(this.gpu != null) {
+      this.gpu.delete();
+    }
     this.texture.delete();
   }
 }

@@ -158,6 +158,8 @@ final class NpcLocomotionRig {
     private final NpcLocomotionPack.PoseOut first = new NpcLocomotionPack.PoseOut(), second = new NpcLocomotionPack.PoseOut();
     private final Quaternionf scratch = new Quaternionf();
     private float weight, runWeight;
+    /** The canonical idle flexes the hips, knees and ankles; a standing villager keeps its legs straight instead. */
+    private boolean straightLegs;
 
     void set(final NpcLocomotionController.Pose pose, final NpcLocomotionPack pack) {
       if(pose.gait() != NpcLocomotionController.Gait.LOCOMOTE || pose.runWeight() >= 1) {
@@ -171,11 +173,13 @@ final class NpcLocomotionRig {
 
     void set(final NpcLocomotionPack.ClipId clip, final float phase, final NpcLocomotionPack pack) {
       this.weight = 0;
+      this.straightLegs = clip == IDLE;
       this.runWeight = clip == RUN ? 1 : 0;
       pack.sample(clip, phase, this.first);
     }
 
     Quaternionf rotation(final String role, final Quaternionf dest) {
+      if(this.straightLegs && (role.endsWith("Leg") || role.endsWith("Foot"))) return dest.identity();
       if(!this.first.rotation(role, dest)) dest.identity();
       if(this.weight > 0) {
         if(!this.second.rotation(role, this.scratch)) this.scratch.identity();

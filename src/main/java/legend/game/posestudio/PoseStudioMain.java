@@ -21,6 +21,15 @@ public final class PoseStudioMain {
       }
       return;
     }
+    if(args.length > 0 && "--inspect-npc".equals(args[0])) {
+      try {
+        StudioNpcInspection.run(args);
+      } catch(final java.io.IOException | IllegalArgumentException | com.google.gson.JsonParseException e) {
+        System.err.println(e.getMessage());
+        System.exit(2);
+      }
+      return;
+    }
     Application.launch(PoseStudioApp.class, args);
   }
 }

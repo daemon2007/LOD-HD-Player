@@ -36,6 +36,13 @@ public abstract class QueuedModel<Options extends ShaderOptionsBase, T extends Q
   int startVertex;
   int vertexCount;
 
+  /** See {@link FrameInterpolator}. Models of the same owner are treated as one body. */
+  @Nullable
+  Object interpolationOwner;
+  @Nullable
+  Object interpolationKey;
+  InterpolationMode interpolationMode = InterpolationMode.INDIVIDUAL;
+
   final Texture[] textures = new Texture[32];
   boolean texturesUsed;
 
@@ -162,9 +169,38 @@ public abstract class QueuedModel<Options extends ShaderOptionsBase, T extends Q
     this.acquire(obj, sequence);
   }
 
+  /** Sets how this model is blended when battles are drawn more often than the game ticks. NONE means it is drawn exactly as queued. */
+  public T interpolation(final InterpolationMode mode, @Nullable final Object owner) {
+    this.interpolationMode = mode;
+    this.interpolationOwner = owner;
+    //noinspection unchecked
+    return (T)this;
+  }
+
+  /** Tells apart models with the same owner and mesh that don't keep a fixed place in the queue */
+  public T interpolationKey(@Nullable final Object key) {
+    this.interpolationKey = key;
+    //noinspection unchecked
+    return (T)this;
+  }
+
+  /** The matrix used for lighting, if this kind of model has one */
+  @Nullable
+  Matrix4f getLightDirection() {
+    return null;
+  }
+
+  /** Replaces the world transform; used by bodies that blend themselves */
+  public void blendTransform(final Matrix4f transforms) {
+    this.transforms.set(transforms);
+  }
+
   void acquire(final Obj obj, final int sequence) {
     this.obj = obj;
     this.sequence = sequence;
+    this.interpolationMode = InterpolationMode.INDIVIDUAL;
+    this.interpolationOwner = null;
+    this.interpolationKey = null;
     this.screenspaceOffset.zero();
     this.colour.set(1.0f, 1.0f, 1.0f);
     this.clutOverride.zero();

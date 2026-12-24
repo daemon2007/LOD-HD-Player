@@ -44,9 +44,10 @@ public final class NpcClipClassifier {
     final int neckPart = drivers.get("Neck");
     final int leftThigh = drivers.get("LeftUpLeg"), rightThigh = drivers.get("RightUpLeg");
     final int leftKnee = drivers.get("LeftLeg"), rightKnee = drivers.get("RightLeg");
-    final int leftFoot = drivers.get("LeftFoot"), rightFoot = drivers.get("RightFoot");
+    // A robe with no separate foot part is judged by its shin, which swings with the same rhythm.
+    final int leftFoot = profile.footPart(true), rightFoot = profile.footPart(false);
     final int[] parts = drivers.values().stream().mapToInt(Integer::intValue).toArray();
-    final int[] upper = UPPER.stream().mapToInt(drivers::get).toArray();
+    final int[] upper = UPPER.stream().mapToInt(profile::driverOf).toArray();
     final var left = new FootMotion();
     final var right = new FootMotion();
     boolean upright = true;
@@ -98,16 +99,24 @@ public final class NpcClipClassifier {
       right.min.distance(right.max), left.max.z - left.min.z, right.max.z - right.min.z, correlation,
       Math.max(left.first.distance(left.last), right.first.distance(right.last)), Math.max(left.maxStep, right.maxStep),
       endpointRotation, maxInteriorRotation, maxUpperRotation);
-    return new Analysis(decide(metrics), metrics);
+    return new Analysis(decide(metrics, reach(profile)), metrics);
   }
 
-  private static ClipClass decide(final Metrics m) {
+  /**
+   * A shin stands in for a foot the original lacks, and a knee travels about half as far as an ankle in the robed
+   * walks measured, so the foot thresholds scale by that. A full body keeps exactly 1.
+   */
+  private static double reach(final NpcAnalysisProfile profile) {
+    return profile.missing().containsKey("LeftFoot") || profile.missing().containsKey("RightFoot") ? 0.5 : 1;
+  }
+
+  private static ClipClass decide(final Metrics m, final double reach) {
     if(!m.upright) return ClipClass.GESTURE_OR_STORY;
-    if(m.leftFootTravel < 0.03 * m.height && m.rightFootTravel < 0.03 * m.height && m.maxUpperRotationDeg < 20) {
+    if(m.leftFootTravel < 0.03 * reach * m.height && m.rightFootTravel < 0.03 * reach * m.height && m.maxUpperRotationDeg < 20) {
       return ClipClass.STAND_IDLE;
     }
     // Native loops may omit a duplicated end key. The seam must be comparable to an interior step.
-    if(m.keyCount >= 4 && m.leftFootZSpan >= 0.10 * m.height && m.rightFootZSpan >= 0.10 * m.height
+    if(m.keyCount >= 4 && m.leftFootZSpan >= 0.10 * reach * m.height && m.rightFootZSpan >= 0.10 * reach * m.height
       && m.footZCorrelation <= -0.65 && m.endpointFootDistance <= Math.min(0.45 * m.height, 1.25 * m.maxInteriorFootStep)
       && m.endpointRotationDeg <= Math.min(95, Math.max(45, 1.25 * m.maxInteriorRotationDeg))) return ClipClass.LOCOMOTION_CYCLE;
     return ClipClass.GESTURE_OR_STORY;

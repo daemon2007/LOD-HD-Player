@@ -1,0 +1,57 @@
+# What's new, from the optional whats_new field of latest.json. Anything unexpected there means no list, never a failed update:
+# the updater then shows the summary line only.
+$updateNewsLines = 8
+$updateNewsLength = 160
+
+# Text from the network: one plain line without control, direction or other invisible characters, and without emoji.
+function ConvertTo-PlainLine([string]$Text, [int]$Length = $updateNewsLength) {
+  $line = ($Text -creplace '[\p{Cc}\p{Zl}\p{Zp}]+',' ' -creplace '[\p{Cf}\p{Co}\p{Cn}]','').Trim()
+  # Of the characters written as two halves only rare Chinese ones stay (Unicode planes 2 and 3).
+  $line = [regex]::Replace($line,'[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]',[Text.RegularExpressions.MatchEvaluator]{
+    param($found)
+    if ($found.Length -eq 2 -and [char]::ConvertToUtf32($found.Value,0) -ge 0x20000 -and [char]::ConvertToUtf32($found.Value,0) -le 0x3FFFD) { $found.Value } else { '' }
+  }).Trim()
+  if ($line.Length -gt $Length) {
+    if ([char]::IsHighSurrogate($line[$Length - 1])) { $Length-- }
+    $line = $line.Substring(0,$Length).TrimEnd() + '...'
+  }
+  return $line
+}
+
+# Lines per language of every version after $Installed, newest first: @{ Lines=@{ en=@(...) }; More=$true if some were left out }.
+function Select-UpdateNews($Manifest, [version]$Installed, [string[]]$Languages) {
+  $none = @{ Lines=@{}; More=$false }
+  foreach ($language in $Languages) { $none.Lines[$language] = @() }
+  try {
+    $field = $Manifest.PSObject.Properties['whats_new']
+    if ($null -eq $field -or $field.Value -isnot [array]) { return $none }
+    $newest = [version]($Manifest.version -creplace '-beta$','')
+    $previous = $null
+    $found = @{}
+    foreach ($language in $Languages) { $found[$language] = [Collections.Generic.List[string]]::new() }
+    foreach ($entry in $field.Value) {
+      if ($entry.version -isnot [string] -or $entry.version -cnotmatch '^([0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6})-beta$') { return $none }
+      $version = [version]$Matches[1]
+      if ($version -gt $newest -or ($previous -and $version -ge $previous)) { return $none }
+      $previous = $version
+      if ($version -le $Installed) { break }
+      foreach ($language in $Languages) {
+        $lines = $entry.PSObject.Properties[$language]
+        if ($null -eq $lines -or $lines.Value -isnot [array] -or !$lines.Value.Count) { return $none }
+        foreach ($line in $lines.Value) {
+          if ($line -isnot [string]) { return $none }
+          $plain = ConvertTo-PlainLine $line
+          if ($plain) { $found[$language].Add($plain) }
+        }
+      }
+    }
+    if (!$previous) { return $none }
+    # The list holds the last few versions only. If it ends before the installed one, there was more.
+    $news = @{ Lines=@{}; More=($previous -gt $Installed) }
+    foreach ($language in $Languages) {
+      if ($found[$language].Count -gt $updateNewsLines) { $news.More = $true }
+      $news.Lines[$language] = @($found[$language] | Select-Object -First $updateNewsLines)
+    }
+    return $news
+  } catch { return $none }
+}

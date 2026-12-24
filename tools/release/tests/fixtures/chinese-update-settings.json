@@ -1,0 +1,7 @@
+{
+  "product": { "zh": "龙骑士传说 HD 中文版", "tw": "龍騎士傳說 HD 中文版", "en": "LOD HD Player Chinese" },
+  "repository": "daemon2007/LOD-HD-Player-Chinese",
+  "releasePrefix": "sc-hd-player-chinese-v",
+  "assetPrefix": "LOD-HD-Player-Chinese-v",
+  "languages": ["zh", "tw", "en"]
+}

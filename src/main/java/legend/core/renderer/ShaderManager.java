@@ -165,6 +165,11 @@ public final class ShaderManager {
     return shaders.get(type);
   }
 
+  /** Forgets a shader that was added and then refused (see {@link Shader#usable()}), so reload and delete do not touch its dead program */
+  public static void removeShader(final ShaderType<?> type) {
+    shaders.remove(type);
+  }
+
   public static <Options extends ShaderOptions> Shader<Options> addShader(final ShaderType<Options> type) {
     final Shader<Options> shader = type.shaderConstructor.apply(type.optionsConstructor);
     shaders.put(type, shader);

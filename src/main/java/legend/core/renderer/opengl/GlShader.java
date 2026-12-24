@@ -3,6 +3,7 @@ package legend.core.renderer.opengl;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import legend.core.renderer.Shader;
+import legend.core.renderer.ShaderBuildStatus;
 import legend.core.renderer.ShaderOptions;
 import legend.core.renderer.ShaderUniformFloat;
 import legend.core.renderer.ShaderUniformInt;
@@ -71,6 +72,7 @@ public class GlShader<Options extends ShaderOptions> implements Shader<Options> 
   private final Function<Shader<Options>, Supplier<Options>> optionsSupplier;
   private Supplier<Options> options;
   private int shader = -1;
+  private final ShaderBuildStatus status = new ShaderBuildStatus();
 
   GlShader(final String name, final Path vert, final Path frag, final Function<Shader<Options>, Supplier<Options>> options) throws IOException {
     LOGGER.info("Compiling shader %s vs[%s] fs[%s]", name, vert, frag);
@@ -97,19 +99,27 @@ public class GlShader<Options extends ShaderOptions> implements Shader<Options> 
   public void reload() throws IOException {
     LOGGER.info("Recompiling shader %s", this.name);
 
+    this.status.reset();
+
     final int[] stages = new int[this.stages.size()];
     boolean error = false;
     int i = 0;
 
-    for(final var entry : this.stages.object2IntEntrySet()) {
-      stages[i] = this.compileShader(entry.getKey(), entry.getIntValue());
+    try {
+      for(final var entry : this.stages.object2IntEntrySet()) {
+        stages[i] = this.compileShader(entry.getKey(), entry.getIntValue());
 
-      if(stages[i] == 0) {
-        error = true;
-        break;
+        if(stages[i] == 0) {
+          error = true;
+          break;
+        }
+
+        i++;
       }
-
-      i++;
+    } catch(final Throwable t) {
+      // A file could not be read: give back the stages made so far
+      this.deleteShaders(stages);
+      throw t;
     }
 
     // Clear out errors
@@ -131,7 +141,15 @@ public class GlShader<Options extends ShaderOptions> implements Shader<Options> 
 
     this.shader = this.linkProgram(stages);
     this.deleteShaders(stages);
-    this.options = this.optionsSupplier.apply(this);
+
+    try {
+      this.options = this.optionsSupplier.apply(this);
+    } catch(final Throwable t) {
+      // Nobody else holds this program yet
+      glDeleteProgram(this.shader);
+      this.shader = -1;
+      throw t;
+    }
   }
 
   private void deleteShaders(final int[] shaders) {
@@ -143,12 +161,15 @@ public class GlShader<Options extends ShaderOptions> implements Shader<Options> 
   }
 
   private int compileShader(final Path file, final int type) throws IOException {
+    // Read first: if the file cannot be read there is no stage to leak
+    final String source = Files.readString(file);
     final int shader = glCreateShader(type);
-    glShaderSource(shader, Files.readString(file));
+    glShaderSource(shader, source);
     glCompileShader(shader);
 
     if(glGetShaderi(shader, GL_COMPILE_STATUS) == 0) {
       LOGGER.error("Shader compile error %s: %s", file, glGetShaderInfoLog(shader));
+      this.status.compileFailed();
     }
 
     return shader;
@@ -165,6 +186,7 @@ public class GlShader<Options extends ShaderOptions> implements Shader<Options> 
 
     if(glGetProgrami(shader, GL_LINK_STATUS) == 0) {
       LOGGER.error("Program link error: %s", glGetProgramInfoLog(shader));
+      this.status.linkFailed();
     }
 
     if(RENDERER.api().debugEnabled()) {
@@ -185,6 +207,7 @@ public class GlShader<Options extends ShaderOptions> implements Shader<Options> 
 
     if(index == GL_INVALID_INDEX) {
       LOGGER.error("Uniform block %s not found in shader %d", name, this.shader);
+      this.status.missing(name.toString());
     } else {
       glUniformBlockBinding(this.shader, index, binding);
     }
@@ -199,6 +222,16 @@ public class GlShader<Options extends ShaderOptions> implements Shader<Options> 
   public void delete() {
     glDeleteProgram(this.shader);
     this.shader = -1;
+  }
+
+  @Override
+  public java.util.Set<String> missingUniforms() {
+    return this.status.missing();
+  }
+
+  @Override
+  public boolean usable() {
+    return this.shader > 0 && this.status.usable();
   }
 
   @Override
@@ -239,6 +272,7 @@ public class GlShader<Options extends ShaderOptions> implements Shader<Options> 
 
       if(this.loc == GL_INVALID_INDEX) {
         LOGGER.error("Uniform %s not found in shader %d", name, GlShader.this.shader);
+        GlShader.this.status.missing(name);
       }
     }
   }

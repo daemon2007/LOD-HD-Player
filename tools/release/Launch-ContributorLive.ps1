@@ -69,7 +69,8 @@ function Get-SceneryArguments([string]$Folder, [string]$ProfileState, [string[]]
       }
       $Folder = $settings.packRoot
     }
-    if ($settings.PSObject.Properties['arena']) { throw 'Arena is not supported in a field profile.' }
+    # The arena picture folder is only meaningful beside its module; Get-ScenerySelection decides, so it must run.
+    if ($settings.PSObject.Properties['arena'] -and !$settings.PSObject.Properties['modules']) { throw 'Arena needs the battle arenas module in the profile.' }
   } elseif (!$Folder) {
     # Legacy profiles are opt-in through -SceneryPack only.
     return
