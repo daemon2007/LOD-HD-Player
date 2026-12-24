@@ -209,6 +209,13 @@ html:not([lang="zh-Hans"]) [data-show="zh"] { display: none !important; }
   transform: scale(1.02);
 }
 
+html[lang="zh-Hans"] .hero-backdrop {
+  background:
+    linear-gradient(90deg, rgba(9, 11, 16, 0.95) 0%, rgba(9, 11, 16, 0.6) 45%, rgba(9, 11, 16, 0.12) 100%),
+    linear-gradient(180deg, rgba(9, 11, 16, 0.45) 0%, rgba(9, 11, 16, 0.12) 55%, #090b10 100%),
+    url('assets/zh-hero-bg.jpg') right center / cover no-repeat;
+}
+
 .hero-glow {
   position: absolute;
   width: 640px;
@@ -524,6 +531,7 @@ html:not([lang="zh-Hans"]) [data-show="zh"] { display: none !important; }
 }
 
 .bento-wide img { height: 390px; }
+.bento-wide img.show-whole { height: auto; }
 
 .bento-card figcaption {
   padding: 16px 20px;
@@ -830,6 +838,7 @@ html:not([lang="zh-Hans"]) [data-show="zh"] { display: none !important; }
   .bento-grid, .preview-grid { grid-template-columns: 1fr; }
   .bento-wide, .bento-video { grid-column: span 1; }
   .bento-wide img { height: 240px; }
+  html[lang="zh-Hans"] .hero-backdrop { opacity: 0.35; }
   .steps-grid { grid-template-columns: 1fr; }
   .compare-stage { aspect-ratio: 4 / 3; }
   .navbar .btn-sm { display: none; }
