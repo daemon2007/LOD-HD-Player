@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.3.2-beta",
+    "en": [
+      "Smoother HD battle animations, with improved weapon alignment during attacks.",
+      "Upgraded HD Effects add softer particles and shadows, smoother trails, and a bloom pass for bright battle effects.",
+      "Dart's HD field and battle models now use updated skin tones and honey-gold hair."
+    ]
+  },
+  {
     "version": "0.3.1-beta",
     "en": [
       "HD Effects in battle: sharper, smoother glows, beams, rings and weapon trails in Play HD. On by default; turn it off anytime in HD Backgrounds.",
