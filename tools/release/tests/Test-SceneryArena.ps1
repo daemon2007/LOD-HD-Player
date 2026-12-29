@@ -187,7 +187,7 @@ Assert-Case (!$off.PSObject.Properties['arena'] -and !$off.enabled) 'saving with
 # "retained" line, and the ground must differ from the off picture), then update the pins below. Line endings are ignored (installs carry Windows ones).
 $shaderDir = Join-Path (Split-Path (Split-Path (Split-Path $PSScriptRoot))) 'gfx\shaders'
 $shaderPins = [ordered]@{
-  'battle_tmd.vsh' = '6eb1d9398fc90cee9e557f765c12216248cd80c651a9f90e4432bce8a17bf397'
+  'battle_tmd.vsh' = '9418e60b251a785744375866cf7b8c9f241ec68c5d7f55b167e8d04c52792231'
   'tmd.gsh'        = '96b7ba7f5dfad00947f9780feffecacf98479f81b4afe3d70329b2cd48f6ee34'
   'battle_tmd.fsh' = '23e8531f98fa898678d3059eee3ea2fe7dd719ea8bf9bbf9a54bf669981b4d03'
 }
