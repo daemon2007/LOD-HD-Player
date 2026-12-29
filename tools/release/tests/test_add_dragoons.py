@@ -236,9 +236,10 @@ class AddDragoonsTest(unittest.TestCase):
             self.assertEqual(snapshot(catalog_dir), before_catalog_dir)
 
     def test_v030_validation_and_whats_new(self):
-        news = whats_new.read(RELEASE_DIR / 'whats-new.json', '0.3.1-beta', ['en'])
-        self.assertEqual(news[0]['version'], '0.3.1-beta')
-        self.assertEqual(news[1]['version'], '0.3.0-beta')
+        news = whats_new.read(RELEASE_DIR / 'whats-new.json', '0.3.2-beta', ['en'])
+        self.assertEqual(news[0]['version'], '0.3.2-beta')
+        self.assertEqual(news[1]['version'], '0.3.1-beta')
+        self.assertEqual(news[2]['version'], '0.3.0-beta')
         catalog = {'assets': {'assets/p001/a.bin': 'a' * 64}, 'state_files': {'gfx/a.vsh': 'b' * 64}}
         rows = {
             'runtime/assets/p001/a.bin': {},
