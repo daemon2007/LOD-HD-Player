@@ -7,6 +7,7 @@ $ErrorActionPreference = 'Stop'
 if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw 'Open HD Backgrounds.cmd with Windows PowerShell in STA mode.' }
 . (Join-Path $PSScriptRoot 'Scenery-Configuration.ps1')
 . (Join-Path $PSScriptRoot 'Scenery-Window-Model.ps1')
+. (Join-Path $PSScriptRoot 'Scenery-Pack.ps1')
 if (!$CatalogPath) { $CatalogPath = Join-Path $PSScriptRoot 'scenery-seed.json' }
 $catalog = Read-SceneryJson $CatalogPath
 Assert-SceneryCatalog $catalog
@@ -29,6 +30,7 @@ try {
           <StackPanel>
             <TextBlock x:Name="Heading" Style="{DynamicResource Title}" AutomationProperties.HeadingLevel="Level1"/>
             <TextBlock x:Name="Subtitle" Style="{DynamicResource Note}" Margin="0,4,0,0"/>
+            <Button x:Name="InstallPack" HorizontalAlignment="Left" Margin="0,8,0,0"/>
             <TextBlock x:Name="Links" Style="{DynamicResource Note}" Margin="0,8,0,0"/>
           </StackPanel>
           <Rectangle x:Name="Lettering" Grid.Column="1" Width="200" Height="84" Margin="20,0,0,0" VerticalAlignment="Top" Cursor="Hand" Focusable="False"/>
@@ -364,6 +366,9 @@ $ctl.Browse.Add_Click({
   $picked = Select-SceneryPackFolder $handle $null
   if ($picked) { $ctl.Folder.Text = $picked; Start-Scan }
 })
+$installPack = $window.FindName('InstallPack')
+$installPack.Content = Get-PackLabel
+$installPack.Add_Click({ Start-PackDialog $window $ctl.Folder $ctl.Status })
 $ctl.Rescan.Add_Click({ Start-Scan })
 $ctl.AllVerified.Add_Click({ if ($ui.scanned) { $ui.checked = Set-AllVerified $switches $ui.rows $ui.checked; $ui.dirty = $true; Update-View } })
 $ctl.Off.Add_Click({ $next = @{}; foreach ($key in $ui.checked.Keys) { $next[$key] = $false }; $ui.checked = $next; $fps.IsChecked = $false; $fps120.IsChecked = $false; $hdEffects.IsChecked = $false; $ui.dirty = $true; Update-View })

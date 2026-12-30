@@ -42,6 +42,9 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split('?')[0]
         github = self.headers['Host'].startswith('127.0.0.1')
         latest = root / 'latest.txt'
+        if path == '/packs/LOD-4K-Pack.zip':
+            path = '/cdn/LOD-4K-Pack.zip'
+            github = False
         if github and path.endswith('/releases/latest/download/latest.json') and latest.exists():
             return self.redirect(path.replace('/latest/download/', f'/download/{latest.read_text().strip()}/'))
         if github and '/releases/download/' in path:

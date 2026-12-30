@@ -26,9 +26,9 @@
     "banner": {
       "title": "Your 4K pack is not set up yet",
       "steps": [
-        "1.  Download the pack (links above).",
-        "2.  Unzip it outside the game. It is about 16 GB, and about the same again once unzipped.",
-        "3.  Paste or browse to the folder that contains mods, Disc1-4K and Discs2-4-4K."
+        "1.  Choose Download & Install or use the manual links above.",
+        "2.  Pick a new folder outside Player. Manual downloads need to be unzipped first.",
+        "3.  Save the verified selections. For an existing pack, browse to the folder containing mods."
       ]
     },
     "labels": {
