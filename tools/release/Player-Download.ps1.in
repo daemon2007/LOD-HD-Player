@@ -108,7 +108,7 @@ function Receive-ZipPart($Manifest, [string]$Path, [scriptblock]$Progress, [scri
         $buffer = [byte[]]::new(128KB)
         [long]$unsafe = 0
         while ($have -lt $total) {
-          $chunk = $incoming.ReadAsync($buffer,0,[int][Math]::Min($buffer.Length,$total - $have))
+          $chunk = $incoming.ReadAsync($buffer,0,[int][Math]::Min([long]$buffer.Length,[long]($total - $have)))
           Wait-Download $chunk $Cancelled
           $count = $chunk.Result
           if ($count -le 0) { throw [IO.IOException]::new('The connection ended too early.') }
