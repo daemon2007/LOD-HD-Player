@@ -101,6 +101,12 @@ class PlayerCatalogAdditivityTest {
           assertEquals(new JsonPrimitive(CORRECTED_SHADER_HASHES.get(key)), now, "shader pin changed: " + key);
         } else if(section.equals("state_files") && UPDATED_TRANSLATION_HASHES.containsKey(key)) {
           assertEquals(new JsonPrimitive(UPDATED_TRANSLATION_HASHES.get(key)), now, "translation pin changed: " + key);
+        } else if(section.equals("properties") && key.equals("fieldparty.ignoreMask")) {
+          // Preserve every previous form and permit exactly the Phantom Ship Rose118 addition.
+          final JsonObject expected = entry.getValue().getAsJsonObject().deepCopy();
+          expected.addProperty("value", expected.get("value").getAsString() + ",rose118");
+          assertEquals(expected, now, "partial-hide forms changed beyond Rose118");
+          kept++;
         } else {
           assertNotNull(now, section + " lost " + key);
           assertEquals(entry.getValue(), now, section + " changed " + key);

@@ -1757,7 +1757,7 @@ def studioUnitClasses = ['QualityGateFailureInjectionTest', 'StudioDualQuaternio
                          'DartV3NativeWeaponAlignmentUnitTest', 'TrueNativeFrameCalibrationUnitTest',
                          'ReplaySamplerTest', 'StudioAutoFixUnitTest', 'StudioAutoFixBatchUnitTest', 'NpcReplacementTest',
                          'NpcLocomotionTest', 'NpcLocomotionControllerTest', 'NpcAcceptanceTest'].collect { "**/posestudio/${it}.class" } +
-  ['**/combat/hd/DartVictoryHandTest.class',
+  ['**/submap/dartfield/FuenoBarTest.class', '**/submap/dartfield/RosePartialHideTest.class', '**/combat/hd/DartVictoryHandTest.class',
    '**/hdactor/HdActorManifestTest.class', '**/hdactor/HdPoseProducerTest.class', '**/combat/hd/GenericHdBattleBodyTest.class',
    '**/combat/trellis/HdLightingTest.class', '**/submap/NpcLocomotionRigTest.class', '**/submap/NpcRobedBodyTest.class',
    '**/combat/hd/HdBattleRenderHooksTest.class', '**/combat/hd/HdBattleCloneHookTest.class', '**/combat/hd/HdBattleDragoonTest.class', '**/combat/hd/HdBattleEndFadeTest.class', '**/renderer/HdRenderContextTest.class', '**/renderer/RenderEngineHooksTest.class',
