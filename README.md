@@ -144,7 +144,7 @@ The same window (**HD Backgrounds and Extras**) also has **HD Effects** (on by d
 | `latest.json` | 3,123 bytes | `2248f89caeb099b31bf38b8bf94ab349a97cee4d7b6715dbd4a93f134d2ed956` |
 | `LOD-HD-Player-v0.3.4-beta-engine-source.zip` | 14,142,205 bytes | `d17cd2a93a6ed5e6872988e63d8ecf6ad7be6aab09fa565cc8a456d9f2672440` |
 | `LOD-HD-Player-v0.3.4-beta-third-party-source.zip` | 78,245,081 bytes | `c86e4bd22bc6f4958fcd9408aa65161bf5201066112b5d80a3a4974187598f8e` |
-| `SHA256SUMS.txt` | 409 bytes | `cceb906a5c4b84f7438fa76d3290de9b3e0f66a27550c00c785721bd23082129` |
+| `LOD-HD-Player-v0.3.4-beta-SHA256SUMS.txt` | 409 bytes | `cceb906a5c4b84f7438fa76d3290de9b3e0f66a27550c00c785721bd23082129` |
 
 Engine source corresponds to commit `19f8d0bebb8f277b9ddb2b3f040f146252315952`. The third-party source archive is byte-identical to the one for `v0.3.1-beta`.
 
