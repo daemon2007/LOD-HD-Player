@@ -43,6 +43,7 @@ def build(jdk, base, output):
     history = json.loads((TOOL / 'whats-new.json').read_bytes())
     news = whats_new.check([dict(version=VERSION, en=[
         SUMMARY,
+        'Fixes HD character display for Rose on the Phantom Ship and for Rose, Shana and Kongol in Fueno.',
         'Choose a folder outside Player. Interrupted downloads can resume there.',
         'Player can reuse a matching ZIP and keeps your original file.'
     ])] + history, VERSION, ['en'])
