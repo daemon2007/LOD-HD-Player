@@ -58,7 +58,13 @@ Explore the full **[Interactive Before / After Drag Showcase →](https://daemon
 - **US edition** fixes Rose’s HD appearance on the Phantom Ship and keeps Rose, Shana and Kongol in HD in the Fueno bar.
 - **[Chinese edition](https://github.com/daemon2007/LOD-HD-Player-Chinese)** now checks the R2 mirror first and falls back to GitHub. US updates stay on GitHub.
 
-**Already installed?** Run `Update.cmd` (from `v0.1.5-beta` or later). [Full release notes](https://github.com/daemon2007/LOD-HD-Player/releases/tag/v0.3.4-beta) · [Showcase website (English / 中文)](https://daemon2007.github.io/LOD-HD-Player/)
+**Already installed?** Run `Update.cmd` (from `v0.1.5-beta` or later). [Full release notes](https://github.com/daemon2007/LOD-HD-Player/releases/tag/v0.3.4-beta) · [Showcase website (English)](https://daemon2007.github.io/LOD-HD-Player/en) · [中文](https://daemon2007.github.io/LOD-HD-Player/ch) · [Français](https://daemon2007.github.io/LOD-HD-Player/fr)
+
+### Community-maintained editions
+
+**[Community-maintained French edition](https://github.com/Nicleox/LOD-HD-Player-FR) by [Nicleox](https://github.com/Nicleox) (beta)**
+
+For owners of the four original French discs. See the [installation guide](https://github.com/Nicleox/LOD-HD-Player-FR#installer). Please report French-disc issues on [Nicleox/LOD-HD-Player-FR](https://github.com/Nicleox/LOD-HD-Player-FR/issues).
 
 ---
 

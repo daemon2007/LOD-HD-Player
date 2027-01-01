@@ -14,6 +14,8 @@
     'Heroes': '角色',
     'Quick Start': '快速开始',
     'Ecosystem': '相关项目',
+    'Community edition': '社区版本',
+    'The French Edition': '法语版',
     'Chinese Edition': '中文版',
 
     'Community Beta · Built on Severed Chains 3.0.0': '{0}社区测试版 · 基于 Severed Chains 3.0.0',
@@ -191,14 +193,23 @@
     button.addEventListener('click', function () {
       setLanguage(button.dataset.lang);
       try { localStorage.setItem('siteLanguage', language); } catch (e) { /* the choice lasts for this visit */ }
-      const url = new URL(location.href);
-      if (url.searchParams.has('lang')) { url.searchParams.set('lang', language); history.replaceState(null, '', url); }
+      showPath();
     });
   });
+
+  function showPath() {
+    if (!/^https?:$/.test(location.protocol)) return;
+    const url = new URL(location.href);
+    url.searchParams.delete('lang');
+    // No trailing slash keeps images, scripts and fragment links relative to the site root.
+    url.pathname = new URL(language === 'zh' ? 'ch' : 'en', url).pathname;
+    history.replaceState(history.state, '', url);
+  }
 
   // A ?lang=zh link wins, then the visitor's last choice, then the browser's language.
   const asked = new URLSearchParams(location.search).get('lang');
   const first = [asked, saved()].find(function (value) { return value === 'zh' || value === 'en'; });
   document.getElementById('langSwitch').hidden = false;
   setLanguage(first || (/^zh\b/i.test(navigator.language || '') ? 'zh' : 'en'));
+  if (asked === 'zh' || asked === 'en') showPath();
 })();

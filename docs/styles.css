@@ -110,7 +110,7 @@ code {
   flex: none;
 }
 .lang-switch[hidden] { display: none; }
-.lang-switch button {
+.lang-switch :is(button, a) {
   background: transparent;
   color: var(--muted);
   border: 0;
@@ -118,8 +118,9 @@ code {
   font: 600 0.84rem/1.2 var(--font-sans);
   cursor: pointer;
 }
-.lang-switch button:hover { color: var(--text); }
-.lang-switch button:focus-visible { outline: 2px solid var(--crimson-bright); outline-offset: -2px; }
+.lang-switch :is(button, a):hover { color: var(--text); }
+.lang-switch :is(button, a):focus-visible { outline: 2px solid var(--crimson-bright); outline-offset: -2px; }
+.lang-switch a[aria-current="page"],
 .lang-switch button[aria-pressed="true"] { background: rgba(200, 30, 43, 0.28); color: #ffffff; }
 
 html[lang="zh-Hans"] {
@@ -842,12 +843,20 @@ html[lang="zh-Hans"] .hero-backdrop {
 .preview-note { margin: 16px 0 0; color: var(--muted); font-size: 0.87rem; }
 
 /* The full menu needs the room of the small download button */
-@media (min-width: 961px) and (max-width: 1200px) {
+@media (min-width: 961px) and (max-width: 1320px) {
   .navbar .btn-sm { display: none; }
   .nav-links { gap: 14px; }
   .nav-links a { font-size: 0.86rem; }
 }
 
+@media (max-width: 1060px) {
+  .nav-links { display: none; }
+}
+@media (max-width: 480px) {
+  .brand-text strong { display: none; }
+  .lang-switch :is(button, a) { padding: 9px 6px; }
+  .nav-inner { gap: 6px; }
+}
 @media (max-width: 960px) {
   .nav-links { display: none; }
   .feature-grid { grid-template-columns: 1fr; }
