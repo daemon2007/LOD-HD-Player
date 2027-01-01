@@ -17,7 +17,7 @@ function Show-StartTip([string]$Root) {
     [void][IO.Directory]::CreateDirectory($control)
     [IO.File]::WriteAllText($record,('{"schemaVersion":1,"shownUtc":"' + [DateTime]::UtcNow.ToString('o') + '"}'),[Text.UTF8Encoding]::new($false))
     Write-Host ''
-    Write-Host 'Tip: the free 4K pack by qmqz makes backgrounds, menus, text and battle arenas sharper. It is optional and Player never downloads it.'
+    Write-Host 'Tip: the free 4K pack by qmqz makes backgrounds, menus, text and battle arenas sharper. Download it only if you want it.'
     Write-Host 'To add it, open "HD Backgrounds.cmd" in this folder; the steps are in "runtime\Set up the 4K pack.html". Nothing changes until you switch it on.'
     Write-Host 'You will see this tip only once.'
     Write-Host ''

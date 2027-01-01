@@ -43,8 +43,9 @@ REPLACED_PREFIXES = (
 )
 
 
-def build(jdk, base_path, output, ai_models):
-    require(sha(base_path) == BASE_SHA, f'Expected the exact published {BASE_RELEASE} ZIP')
+def build(jdk, base_path, output, ai_models, *, base_sha=BASE_SHA, base_release=BASE_RELEASE,
+          version=VERSION, summary=SUMMARY, extra_runtime=None, news=None):
+    require(sha(base_path) == base_sha, f'Expected the exact published {base_release} ZIP')
     require('severed_chains_windows' not in str(output.resolve()).casefold(), 'Refusing the protected installation')
     require(not release.git('status', '--porcelain'), 'Commit every change before packaging')
     commit = release.git('rev-parse', 'HEAD')
@@ -55,7 +56,7 @@ def build(jdk, base_path, output, ai_models):
 
     with zipfile.ZipFile(base_path) as base:
         index = json.loads(base.read('distribution-index.json'))
-        require(index['release'] == BASE_RELEASE, 'Unexpected base release')
+        require(index['release'] == base_release, 'Unexpected base release')
         rows = {row['path']: row for row in index['files']}
         for path in list(rows):
             if path.startswith('runtime/') and path.removeprefix('runtime/').startswith(REPLACED_PREFIXES):
@@ -73,6 +74,7 @@ def build(jdk, base_path, output, ai_models):
                 if prefix == 'runtime/' and current != digest:
                     for promoted_prefix, folder in PROMOTED_FOLDERS.items():
                         if path.startswith(promoted_prefix):
+                            require(ai_models is not None, f'Expected the base to supply the catalog asset: {path}')
                             source_file = ai_models / folder / path.removeprefix(promoted_prefix)
                             require(source_file.is_file() and not source_file.is_symlink(), f'Missing promoted asset: {path}')
                             data = source_file.read_bytes()
@@ -100,6 +102,8 @@ def build(jdk, base_path, output, ai_models):
         add('runtime/runtime-lock.json', json.dumps(lock, indent=2).encode('utf-8'))
         for launcher in LAUNCHERS:
             add('runtime/' + launcher, (TOOL / launcher).read_bytes())
+        for path, data in (extra_runtime or {}).items():
+            add('runtime/' + path, data)
         # write_release adds this release's copies of these.
         for front in (*release.installed_front(), 'runtime/commands/backgrounds.cmd.txt',
                       'runtime/Update-Check.ps1', 'runtime/Player-Window.ps1', 'runtime/Style.xaml'):
@@ -116,9 +120,10 @@ def build(jdk, base_path, output, ai_models):
             text = release.part(part)
             require(text.isascii() and not any(item in text for item in ('Player-Chinese', 'player-chinese')),
                     f'Chinese text or address in {part}')
-        news = whats_new.read(TOOL / 'whats-new.json', VERSION, ['en'])
-        v030.check_index_size(index, VERSION)
-        target_path = release.write_release(output, index, sources, base, VERSION, SUMMARY, news=news, edit=v021.add_start_tip)
+        if news is None:
+            news = whats_new.read(TOOL / 'whats-new.json', version, ['en'])
+        v030.check_index_size(index, version)
+        target_path = release.write_release(output, index, sources, base, version, summary, news=news, edit=v021.add_start_tip)
         with zipfile.ZipFile(target_path) as bundle:
             index_size = bundle.getinfo('distribution-index.json').file_size
         if index_size > MAX_INDEX_BYTES:

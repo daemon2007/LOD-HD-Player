@@ -78,6 +78,7 @@ public final class ImportedPartyFieldDraw {
     long visibility;
     boolean replacing;
     boolean drawn;
+    boolean fuenoKongolPose;
 
     Entry(final SubmapObject210 owner, final Target target, final Body body) {
       this.owner = owner;
@@ -286,9 +287,27 @@ public final class ImportedPartyFieldDraw {
     }
   }
 
+  static boolean fuenoSeat(final int cut, final int actor, final String key, final long hidden) {
+    return cut == 312 && (actor == 1 && key.equals("rose-field/rose121") && hidden == 0x19818
+      || actor == 3 && key.equals("shana-field/standing") && hidden == 0x618);
+  }
+
+  // The script repeatedly replaces Kongol with a static textured plane assembly.
+  // Keep only a pose already skinned for this actor. Never drive the rig from the planes.
+  private static boolean fuenoStandIn(final SubmapObject210 owner) {
+    final Model124 model = owner.model_00;
+    if(owner.sobjIndex_12e != 11 || model.modelParts_00.length != 1
+      || !"1387775b20ad580434a3da51d72759eddb7c11eedfc4d5395d8e870cee5ea970".equals(model.nativeModelSha256)) {
+      return false;
+    }
+    final var table = model.modelParts_00[0].tmd_08;
+    return table.n_vert_04 == 18 && table.n_primitive_14 == 6;
+  }
+
   void preRender(final int index, final SubmapObject210 owner, final boolean hiddenFlags, final int cut, final int scene) {
     var entry = this.entries.get(index);
-    final Target target = this.find(owner.model_00);
+    final boolean standIn = cut == 312 && entry != null && entry.owner == owner && entry.fuenoKongolPose && fuenoStandIn(owner);
+    final Target target = standIn ? entry.target : this.find(owner.model_00);
     if(entry != null && (entry.owner != owner || !entry.target.equals(target))) {
       this.remove(index);
       entry = null;
@@ -298,7 +317,8 @@ public final class ImportedPartyFieldDraw {
     }
     // The game hiding any body part (a scripted pose variant, or the whole model) falls back to the native model, as for Dart.
     final long every = (1L << owner.model_00.modelParts_00.length) - 1;
-    final boolean keeps = target.replacement.keepsBodyThroughPartialHide(target.form);
+    final boolean keeps = target.replacement.keepsBodyThroughPartialHide(target.form)
+      || fuenoSeat(cut, owner.sobjIndex_130, target.key(), owner.model_00.partInvisible_f4);
     if(!target.replacement.enabled() || owner.hidden_128 || hiddenFlags || hidesBody(owner.model_00.partInvisible_f4, every, bodyParts(target), keeps)) {
       if(entry != null && entry.drawn) {
         DartFieldMod.invalidateNativeCoordinates(owner.model_00);
@@ -318,8 +338,12 @@ public final class ImportedPartyFieldDraw {
       }
     }
     try {
-      entry.body.standing(owner.movementTicks_144 == 0, owner.animIndex_132);
-      entry.body.update(owner.model_00, cut, scene, owner.animIndex_132);
+      if(!standIn) {
+        entry.body.standing(owner.movementTicks_144 == 0, owner.animIndex_132);
+        entry.body.update(owner.model_00, cut, scene, owner.animIndex_132);
+        entry.fuenoKongolPose = cut == 312 && owner.sobjIndex_130 == 6 && owner.sobjIndex_12e == 6
+          && target.key().equals("kongol-field/standing");
+      }
       entry.visibility = owner.model_00.partInvisible_f4;
       long keep = 0;
       for(final int part : target.form.nativeVisibleParts()) {

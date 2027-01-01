@@ -9,6 +9,7 @@ if (!$Classic -and $env:LOD_HD_CLASSIC_WINDOW -cne '1' -and (Test-Path -LiteralP
   if ($opened -cne 'fallback') { return }
 }
 . (Join-Path $PSScriptRoot 'Scenery-Configuration.ps1')
+. (Join-Path $PSScriptRoot 'Scenery-Pack.ps1')
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
@@ -68,6 +69,11 @@ $null = Add-Control Label "Unzip the main archive outside the game. Keep area ZI
 $folder = Add-Control TextBox '' 18 89 462 30
 $browse = Add-Control Button 'Browse...' 487 86 100 32
 $scan = Add-Control Button 'Rescan' 594 86 102 32
+if ($hasEffects) {
+  $installPack = Add-Control Button (Get-PackLabel) 706 86 320 36
+  $installPack.UseMnemonic = $false
+  $installPack.Add_Click({ Start-PackDialog $form $folder $status })
+}
 $null = Add-Control Label "These buttons change the boxes below. General covers the discs. All verified adds matching locations. Both change the backgrounds only; interface extras and effects have their own buttons." 18 126 682 40
 $off = Add-Control Button 'Off' 18 168 90 32
 $general = Add-Control Button 'General backgrounds only' 115 168 257 32

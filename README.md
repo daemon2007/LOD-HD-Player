@@ -93,7 +93,9 @@ Explore the full **[Interactive Before / After Drag Showcase →](https://daemon
 
 ## Optional 4K Backgrounds and Interface Mods (Credit: `qmqz`)
 
-Optional 4K field background artwork, eight interface mods and the battle arenas are provided separately by **`qmqz`**. All three links below carry the same file:
+Optional 4K field background artwork, eight interface mods and the battle arenas are provided separately by **`qmqz`**. In the v0.3.4-beta candidate, open **HD Backgrounds.cmd**, choose **Download & Install 4K Pack**, and select a folder outside Player. Save after verification. Reuse the same folder to resume. Cloudflare serves the optional pack. Player updates continue to use GitHub.
+
+For manual installation, all three links below carry the same file:
 
 - **Official download:** https://drive.google.com/drive/folders/1CxU0UhbBCANn4AnsIKWYmYQwGX2cTgZl
 - **Alternate download (approved by qmqz):** https://drive.google.com/file/d/116NG_674djfnOzG64J9LFJxvcxrS74uX/view
